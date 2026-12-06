@@ -1,5 +1,10 @@
 # Історія змін
 
+## 0.8.52 — Alpha (форк zelante): Battery Setting для нової прошивки
+
+- **Batt Mode:** п'ятий режим **Solar Supply Only** («Лише від сонця»). Картка розпізнає його у селекторі Battery Operation Mode (варіант «Solar Supply Only»).
+- **Batt Set2 як на новій прошивці:** Gen Force угорі, без Grid Signal; нові пункти **Disable Tou When grid Off**, **Bat Supply@Grid Cut**, **Enable grid start value** (перемикач або селектор on/off) і пороги **Gen charge stop %** / **Grid charge stop %**.
+
 ## 0.8.51 — Alpha (форк zelante): Time of Use для нової прошивки
 
 - **Work Mode2 як на новій прошивці** (напр. 6K-SG05LP1-EU-AM2-P): у кожному з 6 періодів з'явилися галочка **Sell** (продаж у мережу) і колонка **GEN %** (поріг заряду від генератора).

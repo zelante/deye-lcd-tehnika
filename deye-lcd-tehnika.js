@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.51";
+  const version = "Alpha 0.8.52";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -198,7 +198,8 @@
         ...[
           ["lithium", "Lithium", "Літієва"], ["voltage", "Use Batt V", "За напругою"],
           ["soc", "Use Batt %", "За зарядом"], ["none", "No Batt", "Без АКБ"],
-        ].map(([id, en, uk], i) => radio("battery_mode", id, en, uk, 14, 74 + i * 28.5, 135)),
+          ["solar", "Solar Supply Only", "Лише від сонця"],
+        ].map(([id, en, uk], i) => radio("battery_mode", id, en, uk, 14, 66 + i * 28, 135)),
         label("Batt Capacity", "Ємність АКБ", 157, 75, 114),
         number("battery_capacity", "Batt Capacity", "Ємність АКБ", 274, 71, 58, "Ah"),
         label("Max A Charge", "Струм заряду", 157, 108, 114),
@@ -456,12 +457,14 @@
     voltage: ["Use Batt V", "Voltage"],
     soc: ["Use Batt %", "Capacity", "SOC"],
     none: ["No Batt", "No Battery"],
+    // Fork · new firmware: fifth Batt Mode option.
+    solar: ["Solar Supply Only", "Solar Only", "Solar supply"],
   };
   const batteryChemistries = {
     lithium: batteryChoices.lithium,
     lead: ["Lead-Battery, four-stage charging method", "Lead Acid", "Lead Battery"],
   };
-  const batteryOperationModes = { voltage: batteryChoices.voltage, soc: batteryChoices.soc, none: batteryChoices.none };
+  const batteryOperationModes = { voltage: batteryChoices.voltage, soc: batteryChoices.soc, none: batteryChoices.none, solar: batteryChoices.solar };
   const settingOptions = {
     work_mode: {
       sell: ["Selling First", "Export First"],
@@ -7330,13 +7333,14 @@ ${gridStyles}
       const modes = optionMatches(mode, batteryOperationModes);
       const currentType = selectedChoice(type, types);
       const currentMode = selectedChoice(mode, modes);
-      const current = currentMode === "none" ? "none" : currentType === "lithium" ? "lithium"
+      const current = currentMode === "none" ? "none" : currentMode === "solar" ? "solar" : currentType === "lithium" ? "lithium"
         : currentType === "lead" ? currentMode : null;
       const choices = {
         lithium: currentType && currentMode && types.lithium && modes.soc,
         voltage: currentType && currentMode && types.lead && modes.voltage,
         soc: currentType && currentMode && types.lead && modes.soc,
         none: currentMode && modes.none,
+        solar: currentMode && modes.solar,
       };
       return {
         current,
@@ -7344,7 +7348,7 @@ ${gridStyles}
         choices: Object.keys(choices).filter(key => choices[key]),
         writes: value => {
           const operation = { target: mode, value: modes[value === "lithium" ? "soc" : value] };
-          if (value === "none") return [operation];
+          if (value === "none" || value === "solar") return [operation];
           const chemistry = { target: type, value: value === "lithium" ? types.lithium : types.lead };
           return value === "lithium" ? [operation, chemistry] : [chemistry, operation];
         },
