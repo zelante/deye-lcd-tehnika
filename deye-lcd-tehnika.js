@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.50";
+  const version = "Alpha 0.8.51";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -147,12 +147,15 @@
     const n = index + 1;
     const y = 80 + 30.7 * index;
     return [
-      toggle(`tou_${n}_grid_charge`, `Slot ${n} · Grid Charge`, `Період ${n} · заряд від мережі`, 22, y, 31),
-      toggle(`tou_${n}_gen_charge`, `Slot ${n} · Gen Charge`, `Період ${n} · заряд від генератора`, 76, y, 31),
-      time(`tou_${n}_start`, `Slot ${n} · start`, `Період ${n} · початок`, 125, y, 49),
-      { ...time(`tou_${n % 6 + 1}_start`, `Slot ${n} · end`, `Період ${n} · кінець`, 179, y, 49), alias: true },
-      number(`tou_${n}_power`, `Slot ${n} · Power`, `Період ${n} · потужність`, 233, y, 49, "", 24),
-      number(`tou_${n}_battery`, `Slot ${n} · Batt`, `Період ${n} · поріг АКБ`, 287, y, 49, "%", 24),
+      // Fork · new firmware (e.g. 6K-SG05LP1-EU-AM2-P): Sell tick and Gen % column, as on the inverter screen.
+      toggle(`tou_${n}_grid_charge`, `Slot ${n} · Grid Charge`, `Період ${n} · заряд від мережі`, 8, y, 26),
+      toggle(`tou_${n}_gen_charge`, `Slot ${n} · Gen Charge`, `Період ${n} · заряд від генератора`, 38, y, 26),
+      toggle(`tou_${n}_sell`, `Slot ${n} · Sell`, `Період ${n} · продаж у мережу`, 68, y, 26),
+      time(`tou_${n}_start`, `Slot ${n} · start`, `Період ${n} · початок`, 98, y, 44),
+      { ...time(`tou_${n % 6 + 1}_start`, `Slot ${n} · end`, `Період ${n} · кінець`, 144, y, 44), alias: true },
+      number(`tou_${n}_power`, `Slot ${n} · Power`, `Період ${n} · потужність`, 192, y, 46, "", 24),
+      number(`tou_${n}_battery`, `Slot ${n} · Batt`, `Період ${n} · поріг АКБ`, 242, y, 46, "%", 24),
+      number(`tou_${n}_gen`, `Slot ${n} · Gen`, `Період ${n} · поріг генератора`, 292, y, 46, "%", 24),
     ].map(control => ({ ...control, compact: true }));
   }).flat();
 
@@ -253,15 +256,18 @@
         label("Power", "Потужність", 243, 234, 96),
       ]),
       page(null, pair("Work Mode2", "Режим 2"), [
-        label("Grid Charge", "Мережа", 9, 40, 57, "center", 33),
-        label("Gen", "GEN", 68, 49, 45, "center"),
+        label("Charge", "Заряд", 6, 40, 90, "center"),
+        label("Grid", "Мер.", 6, 63, 30, "center", 15),
+        label("Gen", "GEN", 36, 63, 30, "center", 15),
+        label("Sell", "Прод.", 66, 63, 30, "center", 15),
         { ...toggle("time_of_use", "Time Of Use", "Time Of Use", 159, 36, 180, 27), domain: ["switch", "select"] },
-        label("Time", "Час", 124, 63, 105, "center", 15),
-        label("Power", "Потужн.", 233, 63, 49, "center", 15),
-        label("Batt", "АКБ", 287, 63, 49, "center", 15),
+        label("Time", "Час", 98, 63, 90, "center", 15),
+        label("Power", "Потужн.", 192, 63, 46, "center", 15),
+        label("Batt", "АКБ", 242, 63, 46, "center", 15),
+        label("Gen", "GEN", 292, 63, 46, "center", 15),
         ...touControls,
       ], Array.from({ length: 6 }, (_, index) => [
-        `tou_${index + 1}_charge`, `tou_${index + 1}_battery_voltage`,
+        `tou_${index + 1}_charge`, `tou_${index + 1}_battery_voltage`, `tou_${index + 1}_socgen`,
       ]).flat()),
       page(null, pair("Work Mode4", "Режим 4"), days.flatMap(([id, en, uk], index) => [
         label(en, uk, 7 + 50 * index, 66, 34, "center"),
@@ -415,6 +421,7 @@
     return [
       [`tou_${n}_charge`, "select", `Період ${n} · спільний селектор заряду`, `Slot ${n} · shared charge selector`],
       [`tou_${n}_battery_voltage`, "number", `Період ${n} · поріг АКБ у вольтах`, `Slot ${n} · battery setpoint in volts`],
+      [`tou_${n}_socgen`, "number", `Період ${n} · спільний регістр АКБ % / GEN %`, `Slot ${n} · shared Batt % / Gen % register`],
     ];
   }).flat();
   const legacyBindings = [
@@ -472,10 +479,14 @@
     adv_parallel_role: { master: ["Master"], slave: ["Slave"] },
     adv_parallel_phase: { a: ["A Phase", "Phase A", "A"], b: ["B Phase", "Phase B", "B"], c: ["C Phase", "Phase C", "C"] },
     charging_signal: {
-      0: ["Normal", "None", "Disabled", "Off"],
+      0: ["Normal", "None", "Disabled", "Off", "All Off"],
       1: ["Generator", "Gen"],
       2: ["Grid"],
-      3: ["Both", "Grid and Generator", "Gen and Grid"],
+      3: ["Both", "Grid and Generator", "Gen and Grid", "Grid+Gen", "Grid + Gen", "Grid & Gen"],
+      4: ["Sell"],
+      5: ["Gen+Sell", "Gen + Sell", "Gen & Sell"],
+      6: ["Grid+Sell", "Grid + Sell", "Grid & Sell"],
+      7: ["All On", "Grid+Gen+Sell", "Grid + Gen + Sell"],
     },
   };
   const settingsButtonIcons = {
@@ -4241,13 +4252,14 @@ ${gridStyles}
     device_info: ["device"], device_alarms: ["alarm"],
   };
   const visualFieldTerms = (name, english) => {
-    const program = /^tou_(\d)_(grid_charge|gen_charge|charge|start|power|battery|battery_voltage)$/.exec(name);
+    const program = /^tou_(\d)_(grid_charge|gen_charge|sell|charge|start|power|battery|battery_voltage|gen|socgen)$/.exec(name);
     if (program) {
       const n = program[1];
       return {
         grid_charge: [`program ${n} charging`], gen_charge: [`program ${n} charging`], charge: [`program ${n} charging`],
         start: [`program ${n} time`], power: [`program ${n} power`], battery: [`program ${n} soc`, `program ${n} capacity`],
         battery_voltage: [`program ${n} voltage`],
+        sell: [`program ${n} charging`], gen: [`program ${n} gen`], socgen: [`program ${n} socgen`],
       }[program[2]];
     }
     const day = /^tou_(mon|tue|wed|thu|fri|sat|sun)$/.exec(name);
@@ -5393,7 +5405,8 @@ ${gridStyles}
       if (!this.visualDomains(name).length) return "derived";
       if (hasEditorBinding(config[name])) return "bound";
       const via = (key) => hasEditorBinding(config[key]);
-      const slot = /^tou_(\d)_(grid_charge|gen_charge|battery)$/.exec(name);
+      const slot = /^tou_(\d)_(grid_charge|gen_charge|sell|battery|gen)$/.exec(name);
+      if (slot && ["battery", "gen"].includes(slot[2]) && via(`tou_${slot[1]}_socgen`)) return "shared";
       if (slot && via(slot[2] === "battery" ? `tou_${slot[1]}_battery_voltage` : `tou_${slot[1]}_charge`)) return "shared";
       if (name === "battery_mode" && (via("battery_control_mode") || via("battery_operation_mode"))) return "shared";
       if (/^(generator|grid)_signal$/.test(name) && via("charging_signal")) return "shared";
@@ -5678,6 +5691,12 @@ ${gridStyles}
           `Поріг АКБ для періоду ${slot}: % (SOC), а в режимі «За напругою» — вольти; сутність у вольтах прив’язується в рядку «Додатково для цієї сторінки».`),
         charge: slot && t(`Shared charge selector of period ${slot}: one entity for both Grid and GEN ticks.`, `Спільний селектор заряду періоду ${slot}: одна сутність на обидві галочки — «Мережа» і «GEN».`),
         battery_voltage: slot && t(`Battery target of period ${slot} in volts, for the voltage battery mode.`, `Поріг АКБ періоду ${slot} у вольтах — для режиму АКБ «За напругою».`),
+        sell: slot && t(`Sell tick in period ${slot} (new firmware): may the inverter sell to the grid at this time. Usually the same shared «Program ${slot} Charging» select with Sell options (Grid+Sell, All On…).`,
+          `Галочка «Продаж» у періоді ${slot} (нова прошивка): чи можна продавати в мережу в цей час. Зазвичай це той самий спільний селектор «Program ${slot} Charging» з варіантами Sell (Grid+Sell, All On…).`),
+        gen: slot && t(`Generator SOC target of period ${slot} (new firmware), %. If there is only the shared «Program ${slot} SocGen» register, link it under «Additional for this page».`,
+          `Поріг заряду від генератора в періоді ${slot} (нова прошивка), %. Якщо є лише спільний регістр «Program ${slot} SocGen», прив’яжи його в рядку «Додатково для цієї сторінки».`),
+        socgen: slot && t(`Shared register of period ${slot} on new firmware: low byte is Batt %, high byte is Gen % (for example 23396 = Gen 91 %, Batt 100 %). The card splits it into the two columns and writes both back together.`,
+          `Спільний регістр періоду ${slot} на новій прошивці: молодший байт — АКБ %, старший — GEN % (наприклад, 23396 = GEN 91 %, АКБ 100 %). Картка ділить його на дві колонки й записує обидва значення разом.`),
       }[/^tou_\d_(.+)$/.exec(name)?.[1]];
       const helper = this.formDefinition?.computeHelper?.({ name });
       const base = readingBindings.has(name) || name === "device_info"
@@ -7354,11 +7373,36 @@ ${gridStyles}
       };
     }
 
-    signalControl(name, targetKey, genKey, gridKey) {
+    signalControl(name, targetKey, genKey, gridKey, sellKey) {
       const target = this.settingTarget(targetKey);
       return this.maskControl(name, target, optionMatches(target, settingOptions.charging_signal), {
-        [genKey]: 1, [gridKey]: 2,
+        [genKey]: 1, [gridKey]: 2, ...(sellKey ? { [sellKey]: 4 } : {}),
       });
+    }
+
+    // Fork · new firmware keeps Batt % (low byte) and Gen % (high byte) of a program in one register.
+    packedSocControl(name, slot, part) {
+      const target = this.settingTarget(`tou_${slot}_socgen`);
+      if (target?.domain !== "number") return unavailableSetting;
+      const raw = Math.round(Number(target.value));
+      if (!Number.isFinite(raw) || raw < 0) return unavailableSetting;
+      const values = { battery: raw & 0xff, gen: (raw >> 8) & 0xff };
+      const bounds = { min: 0, max: 100, step: 1 };
+      return {
+        current: values[part],
+        targets: [target],
+        unit: "%",
+        numericAttributes: bounds,
+        writes: value => {
+          const t = this.t.bind(this);
+          const next = Object.fromEntries(Object.entries(values).map(([key, own]) => {
+            const draft = this.settingsDrafts.get(`tou_${slot}_${key}`);
+            if (key === part) return [key, validateSettingNumber(value, bounds, t)];
+            return [key, draft?.route === target.id ? validateSettingNumber(draft.raw, bounds, t) : own];
+          }));
+          return [{ target, value: next.gen * 256 + next.battery }];
+        },
+      };
     }
 
     dayControl(name) {
@@ -7424,10 +7468,15 @@ ${gridStyles}
       if (["generator_signal", "grid_signal"].includes(name) && this.config?.charging_signal) {
         return this.signalControl(name, "charging_signal", "generator_signal", "grid_signal");
       }
-      const charge = name.match(/^tou_([1-6])_(grid|gen)_charge$/);
+      const charge = name.match(/^tou_([1-6])_(grid_charge|gen_charge|sell)$/);
       if (charge && !this.config?.[name] && this.config?.[`tou_${charge[1]}_charge`]) {
         const slot = `tou_${charge[1]}`;
-        return this.signalControl(name, `${slot}_charge`, `${slot}_gen_charge`, `${slot}_grid_charge`);
+        return this.signalControl(name, `${slot}_charge`, `${slot}_gen_charge`, `${slot}_grid_charge`, `${slot}_sell`);
+      }
+      const packed = name.match(/^tou_([1-6])_(battery|gen)$/);
+      if (packed && this.config?.[`tou_${packed[1]}_socgen`] && !this.settingTarget(name) &&
+        (packed[2] === "gen" || this.batteryModeControl().current !== "voltage")) {
+        return this.packedSocControl(name, packed[1], packed[2]);
       }
       if (!this.config?.[name] && days.some(([day]) => name === `tou_${day}`)) return this.dayControl(name);
       // Program setpoints and battery thresholds follow the battery mode: % for SOC, V for voltage.
@@ -7631,8 +7680,9 @@ ${gridStyles}
       // A menu item counts as linked when its own entity or one that drives it (shared selector, volts, date-time) is set.
       const config = this.config ?? {};
       const related = [name, `${name}_voltage`];
-      const slot = /^tou_(\d)_(grid_charge|gen_charge|battery)$/.exec(name);
-      if (slot) related.push(slot[2] === "battery" ? `tou_${slot[1]}_battery_voltage` : `tou_${slot[1]}_charge`);
+      const slot = /^tou_(\d)_(grid_charge|gen_charge|sell|battery|gen)$/.exec(name);
+      if (slot && slot[2] !== "gen") related.push(slot[2] === "battery" ? `tou_${slot[1]}_battery_voltage` : `tou_${slot[1]}_charge`);
+      if (slot && ["battery", "gen"].includes(slot[2])) related.push(`tou_${slot[1]}_socgen`);
       if (/^tou_(mon|tue|wed|thu|fri|sat|sun)$/.test(name)) related.push("time_of_use");
       if (/^basic_(year|month|day|hour|minute)$/.test(name)) related.push("basic_datetime");
       if (/^(generator|grid)_signal$/.test(name)) related.push("charging_signal");
