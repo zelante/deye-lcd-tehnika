@@ -209,18 +209,25 @@
         toggle("battery_disable_float_charge", "Disable Float Charge", "Вимкнути підтримку", 166, 224, 177, 29),
       ], ["battery_control_mode", "battery_operation_mode"]),
       page(null, pair("Batt Set2", "АКБ 2"), [
-        label("Start", "Пуск", 26, 55, 59),
-        number("generator_start", "Gen Start", "Пуск генератора", 85, 51, 67),
-        number("grid_start", "Grid Start", "Пуск від мережі", 214, 51, 67),
-        label("A", "А", 26, 91, 46),
-        number("generator_charge_current", "Gen charge current", "Струм заряду від генератора", 85, 88, 67, "A"),
-        number("grid_charge_current", "Grid charge current", "Струм заряду від мережі", 214, 88, 67, "A"),
-        toggle("generator_charge", "Gen Charge", "Заряд від GEN", 30, 125, 146, 27),
-        toggle("grid_charge", "Grid Charge", "Заряд від мережі", 184, 125, 155, 27),
-        toggle("generator_signal", "Gen Signal", "Сигнал GEN", 30, 159, 146, 27),
-        toggle("grid_signal", "Grid Signal", "Сигнал мережі", 184, 159, 155, 27),
-        toggle("generator_force", "Gen Force", "Примусовий пуск GEN", 30, 205, 305, 29),
-        label("Experimental · the inverter may ignore it", "Експериментально · інвертор може не виконати команду", 31, 236, 309, "start", 27, 2.8),
+        // Fork · Batt Set2 as on the new firmware (6K-SG05LP1-EU-AM2-P): Gen Force on top, no Grid Signal,
+        // plus Disable TOU When Grid Off, Bat Supply@Grid Cut, Enable grid start value and the charge stop limits.
+        label("Start", "Пуск", 8, 45, 42),
+        number("generator_start", "Gen Start", "Пуск генератора", 52, 41, 66),
+        number("grid_start", "Grid Start", "Пуск від мережі", 128, 41, 66),
+        toggle("generator_force", "Gen Force", "Примусовий пуск GEN", 204, 41, 138, 27),
+        label("A", "А", 8, 79, 42),
+        number("generator_charge_current", "Gen charge current", "Струм заряду від генератора", 52, 75, 66, "A"),
+        number("grid_charge_current", "Grid charge current", "Струм заряду від мережі", 128, 75, 66, "A"),
+        toggle("generator_charge", "Gen Charge", "Заряд від GEN", 8, 110, 150, 27),
+        toggle("grid_charge", "Grid Charge", "Заряд від мережі", 166, 110, 176, 27),
+        toggle("generator_signal", "Gen Signal", "Сигнал GEN", 8, 143, 118, 27),
+        toggle("tou_disable_grid_off", "Disable Tou When grid Off", "Вимкнути TOU без мережі", 130, 143, 212, 27),
+        toggle("battery_supply_grid_cut", "Bat Supply@Grid Cut", "Живлення від АКБ без мережі", 8, 176, 150, 27),
+        { ...toggle("grid_start_enable", "Enable grid start value", "Увімкнути поріг Grid Start", 166, 176, 176, 27), domain: ["switch", "select"] },
+        number("generator_charge_stop", "Gen charge stop %", "Зупинка заряду від GEN", 8, 214, 52, "%"),
+        label("Gen charge stop %", "Стоп заряду GEN, %", 64, 214, 98, "start", 26, 3.1),
+        number("grid_charge_stop", "Grid charge stop %", "Зупинка заряду від мережі", 166, 214, 52, "%"),
+        label("Grid charge stop %", "Стоп заряду мережі, %", 222, 214, 120, "start", 26, 3.1),
       ], ["generator_charge_start_soc", "generator_charge_start_voltage", "grid_charge_start_soc", "grid_charge_start_voltage", "charging_signal"]),
       page(null, pair("Batt Set3", "АКБ 3"), [
         label("Lithium Mode", "Режим літієвої АКБ", 12, 57, 119, "start", 32, 3.1),
@@ -4240,6 +4247,9 @@ ${gridStyles}
     max_sell_power: ["grid max export power", "export surplus power", "max sell power"], zero_export_power: ["zero export power"],
     energy_pattern: ["energy pattern"], grid_peak_shaving: ["grid peak shaving"], grid_peak_shaving_power: ["grid peak shaving"],
     time_of_use: ["time of use"],
+    tou_disable_grid_off: ["disable tou", "tou when grid off"], battery_supply_grid_cut: ["bat supply grid cut", "supply grid cut"],
+    grid_start_enable: ["enable grid start value", "grid start value"],
+    generator_charge_stop: ["gen charge stop"], grid_charge_stop: ["grid charge stop"],
     grid_frequency: ["grid frequency"], grid_output_voltage: ["grid voltage", "output voltage"],
     grid_reconnect_time: ["grid reconnection time"], grid_power_factor: ["grid power factor"],
     grid_normal_high_v: ["grid voltage protection high"], grid_normal_low_v: ["grid voltage protection low"],
@@ -7436,6 +7446,19 @@ ${gridStyles}
       };
     }
 
+    // Fork · a select used as a checkbox, e.g. «Enable grid start value» with options «1 - вимкнено» / «3 - увімкнено».
+    onOffSelectControl(target) {
+      const options = target.entity.attributes.options ?? [];
+      const has = (option, words) => words.some(word => optionKey(option).includes(word));
+      const offWords = ["disabled", "disable", "off", "вимкнено", "вимк"];
+      const onWords = ["enabled", "enable", "on", "увімкнено", "увімк"];
+      const off = options.find(option => has(option, offWords));
+      const on = options.find(option => option !== off && has(option, onWords));
+      const current = target.value === on ? true : target.value === off ? false : null;
+      if (current === null) return unavailableSetting;
+      return { current, targets: [target], canWrite: Boolean(on && off), writes: value => [{ target, value: value ? on : off }] };
+    }
+
     calendarControl(name) {
       const part = name.replace("basic_", "");
       const target = this.settingTarget("basic_datetime");
@@ -7490,6 +7513,7 @@ ${gridStyles}
         : batteryMode === "none" ? null : this.settingTarget(useVoltage ? voltageField : name);
       if (!target) return unavailableSetting;
       if (name === "time_of_use" && target.domain === "select") return this.timeOfUseControl(target);
+      if (name === "grid_start_enable" && target.domain === "select") return this.onOffSelectControl(target);
       if (settingOptions[name]) return selectControl(target, settingOptions[name]);
       const isTime = /^tou_[1-6]_start$/.test(name);
       const unit = target.entity.attributes?.unit_of_measurement;
