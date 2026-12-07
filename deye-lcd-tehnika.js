@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.52";
+  const version = "Alpha 0.8.53";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -38,6 +38,12 @@
       { id:"air-raid", label:{ en:"Air raid alert", uk:"Повітряна тривога" },
         note:{ en:"The house glows green / yellow / red. Entities: card editor → «Main screen» → «Screen» → «Air raid alert».",
           uk:"Будиночок світиться зеленим / жовтим / червоним. Сутності: редактор → «Головний екран» → «Екран» → «Повітряна тривога»." } },
+    ] },
+    // Fork zelante · the four LEDs above the inverter screen.
+    { id:"zelante", name:"Форк zelante", options:[
+      { id:"inverter-leds", label:{ en:"Inverter LEDs", uk:"Індикатори інвертора" },
+        note:{ en:"DC, AC, Normal and Alarm above the screen, as on the inverter: DC — solar power, AC — grid, Normal — the inverter works, Alarm — a fault.",
+          uk:"DC, AC, Normal і Alarm над екраном, як на інверторі: DC — є сонце, AC — є мережа, Normal — інвертор працює, Alarm — несправність." } },
     ] },
   ];
   const workshopKey = "deye-lcd-tehnika:workshop";
@@ -2103,6 +2109,16 @@
       --lcd-font:Roboto,Arial,sans-serif;
     }
     ha-card { display:block; overflow:hidden; border:1px solid #303840; border-radius:12px; background:#171b1d; padding:6px; }
+    /* Fork zelante · «Inverter LEDs»: four lamps above the screen, as on the inverter front panel. */
+    .leds[hidden] { display:none; }
+    .leds { display:grid; grid-template-columns:repeat(4, 1fr); padding:4px 8px 6px; }
+    .led { display:flex; flex-direction:column; align-items:center; gap:3px; }
+    .led i { width:13px; height:13px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #3a4148, #0c0f12 70%);
+      border:2px solid #5d6670; box-shadow:inset 0 1px 2px #000a; transition:background .3s, box-shadow .3s; }
+    .led b { font:700 12px/1 system-ui, sans-serif; letter-spacing:.04em; color:#3f86cf; }
+    .led[data-on] i { background:radial-gradient(circle at 35% 30%, #f4ffb0, #8cf02a 45%, #3f9a12 100%); box-shadow:0 0 6px 2px #8cf02a99, inset 0 0 2px #fff8; }
+    .led[data-led="alarm"][data-on] i { background:radial-gradient(circle at 35% 30%, #ffd0c8, #ff4a2e 45%, #a0160a 100%); box-shadow:0 0 6px 2px #ff4a2e99, inset 0 0 2px #fff8; }
+    .led[data-led="alarm"]:not([data-on]) i { background:radial-gradient(circle at 35% 30%, #4a2a2a, #140a0a 70%); }
     .screen { display:block; width:100%; height:auto; background:${screenWhite}; border-radius:5px; font-family:var(--lcd-font); }
     text { font-variant-numeric:tabular-nums; }
     .top { fill:#142b38; font-size:15px; font-weight:600; }
@@ -6020,6 +6036,8 @@ ${gridStyles}
       this.attachShadow({ mode: "open" });
       cqPolyfill(this, this.shadowRoot);
       this.shadowRoot.innerHTML = `<style>${cqCss(styles)}</style><ha-card>
+        <div class="leds" data-leds hidden>${[["dc", "DC"], ["ac", "AC"], ["normal", "Normal"], ["alarm", "Alarm"]].map(([id, text]) =>
+          `<span class="led" data-led="${id}"><i></i><b>${text}</b></span>`).join("")}</div>
         <svg class="screen" data-status="missing" viewBox="0 0 400 268" aria-label="Головний екран Deye">
           <defs>
             <linearGradient id="deye-lcd-arc" gradientUnits="userSpaceOnUse" x1="-43" y1="12" x2="37" y2="20">
@@ -8056,6 +8074,23 @@ ${gridStyles}
       this.screen.dataset.status = kind;
     }
 
+    // Fork zelante · «Inverter LEDs»: DC = solar power above 10 W, AC = grid present, Normal = working without a fault, Alarm = fault.
+    updateLeds(pv, grid, gridDisconnected) {
+      this.leds ??= this.shadowRoot.querySelector("[data-leds]");
+      if (!this.leds) return;
+      const on = (this.dataset.workshop || "").split(" ").includes("inverter-leds");
+      this.leds.hidden = !on;
+      if (!on) return;
+      const kind = this.screen.dataset.status;
+      const lit = {
+        dc: pv !== null && pv > 10,
+        ac: !gridDisconnected && (grid !== null || Boolean(this.config.grid_connected)),
+        normal: kind === "normal",
+        alarm: kind === "fault",
+      };
+      for (const [id, value] of Object.entries(lit)) this.leds.querySelector(`[data-led="${id}"]`)?.toggleAttribute("data-on", value);
+    }
+
     updateCharge(states) {
       const primary = charge(states[this.config.battery_soc]);
       const second = charge(states[this.config.battery_soc_2]);
@@ -8380,6 +8415,7 @@ ${gridStyles}
         this.cardName.removeAttribute("textLength"); this.cardName.removeAttribute("lengthAdjust");
       }
       this.updateStatus(states, [grid, load, battery]);
+      this.updateLeds(pv, grid, gridDisconnected);
       if (this.detailsKey) this.updateDetails();
       if (!this.settingsScreen.hidden) this.renderSettings();
       else if (this.pendingSettings.size) this.reconcileSettings();
