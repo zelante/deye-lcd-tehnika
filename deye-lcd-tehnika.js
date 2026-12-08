@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.53";
+  const version = "Alpha 0.8.54";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -42,8 +42,8 @@
     // Fork zelante · the four LEDs above the inverter screen.
     { id:"zelante", name:"Форк zelante", options:[
       { id:"inverter-leds", label:{ en:"Inverter LEDs", uk:"Індикатори інвертора" },
-        note:{ en:"DC, AC, Normal and Alarm above the screen, as on the inverter: DC — solar power, AC — grid, Normal — the inverter works, Alarm — a fault.",
-          uk:"DC, AC, Normal і Alarm над екраном, як на інверторі: DC — є сонце, AC — є мережа, Normal — інвертор працює, Alarm — несправність." } },
+        note:{ en:"DC, AC, Normal and Alarm above the screen, as on the inverter: DC — solar power, AC — grid voltage above 50 V, Normal — the inverter works, Alarm — a fault.",
+          uk:"DC, AC, Normal і Alarm над екраном, як на інверторі: DC — є сонце, AC — напруга мережі понад 50 В, Normal — інвертор працює, Alarm — несправність." } },
     ] },
   ];
   const workshopKey = "deye-lcd-tehnika:workshop";
@@ -8082,9 +8082,21 @@ ${gridStyles}
       this.leds.hidden = !on;
       if (!on) return;
       const kind = this.screen.dataset.status;
+      // 0.8.54 · AC follows the grid voltage like the inverter's own lamp: on above 50 V.
+      // Without a voltage entity it falls back to the grid connection state.
+      const states = this.hassData?.states ?? {};
+      const volts = installedInverters(this.config).map(index => {
+        const entity = states[this.config[inverterField(index, "grid_voltage")]];
+        const unit = entity?.attributes?.unit_of_measurement?.trim().toLowerCase() || "v";
+        const factor = { v:1, "в":1, mv:0.001, "мв":0.001, kv:1000, "кв":1000 }[unit];
+        const value = reading(entity);
+        return factor === undefined || value === null ? null : value * factor;
+      }).filter(value => value !== null);
+      const acOn = volts.length ? volts.some(value => value > 50)
+        : !gridDisconnected && (grid !== null || Boolean(this.config.grid_connected));
       const lit = {
         dc: pv !== null && pv > 10,
-        ac: !gridDisconnected && (grid !== null || Boolean(this.config.grid_connected)),
+        ac: acOn,
         normal: kind === "normal",
         alarm: kind === "fault",
       };
