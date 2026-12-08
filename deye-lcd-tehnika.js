@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.55";
+  const version = "Alpha 0.8.56";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -44,6 +44,11 @@
       { id:"inverter-leds", label:{ en:"Inverter LEDs", uk:"Індикатори інвертора" },
         note:{ en:"DC, AC, Normal and Alarm above the screen, as on the inverter: DC — solar power, AC — grid voltage above 50 V, Normal — the inverter works, Alarm — a fault.",
           uk:"DC, AC, Normal і Alarm над екраном, як на інверторі: DC — є сонце, AC — напруга мережі понад 50 В, Normal — інвертор працює, Alarm — несправність." } },
+      // 0.8.56 · Not a browser option: it switches an HA helper that the automation «Deye: струм заряду від мережі за P(U)» reads.
+      { id:"pu-charge-limit", entity:{ key:"pu_charge_limit", fallback:"input_boolean.deye_pu_charge_limit" },
+        label:{ en:"Grid charge current by P(U)", uk:"Струм заряду за P(U)" },
+        note:{ en:"Limits the grid charge current by grid voltage using the P(U) curve of «Grid 5». Switches the HA helper for all browsers.",
+          uk:"Обмежує струм заряду від мережі за напругою мережі по кривій P(U) з «Мережа 5». Перемикає помічник HA — для всіх браузерів." } },
     ] },
   ];
   const workshopKey = "deye-lcd-tehnika:workshop";
@@ -62,7 +67,9 @@
   const panelCells = (config) => (Array.isArray(config?.panel_cells) ? config.panel_cells : [])
     .filter(cell => cell && typeof cell.entity === "string" && cell.entity.includes(".")).slice(0, panelCellsMax);
   const storedWorkshop = () => { try { const value = JSON.parse(localStorage.getItem(workshopKey) || "{}"); return value && typeof value === "object" ? value : {}; } catch { return {}; } };
-  const workshopOptionIds = new Set(workshop.flatMap(entry => entry.options.map(option => option.id)));
+  const workshopOptionIds = new Set(workshop.flatMap(entry => entry.options.filter(option => !option.entity).map(option => option.id)));
+  // An option with `entity` lives in Home Assistant (an input_boolean or switch), not in this browser.
+  const workshopEntity = (option, config) => option.entity ? (typeof config?.[option.entity.key] === "string" && config[option.entity.key]) || option.entity.fallback : "";
   // One language switch for the card and its editor: the flags in «Т» and the editor field write the same browser value.
   const languageKey = "deye-lcd-tehnika:language";
   const languageEvent = "deye-lcd-tehnika-language";
@@ -6225,6 +6232,13 @@ ${gridStyles}
           return;
         }
         if (button?.dataset.workshopSponsor) { this.workshopView = button.dataset.workshopSponsor; this.renderAppearance(); this.appearanceDialog.querySelector("[data-workshop-back]")?.focus({ preventScroll:true }); return; }
+        if (button?.dataset.workshopEntity) {
+          const entityId = button.dataset.workshopEntity;
+          if (typeof this.hassData?.callService !== "function" || button.disabled) return;
+          button.setAttribute("aria-checked", String(button.getAttribute("aria-checked") !== "true"));
+          this.hassData.callService("homeassistant", "toggle", {}, { entity_id: entityId }).catch(() => this.renderAppearance());
+          return;
+        }
         if (button?.dataset.workshopOption) {
           const id = button.dataset.workshopOption, enabled = storedWorkshop();
           if (enabled[id] === true) delete enabled[id]; else enabled[id] = true;
@@ -6554,6 +6568,12 @@ ${gridStyles}
       const previousUser = this.hassData?.user?.id;
       const previous = this.hassData;
       this.hassData = hass;
+      // Workshop options kept in HA helpers: redraw the open list when their state changes.
+      if (this.workshopView && this.appearanceDialog && !this.appearanceDialog.hidden && this.workshopEntityStates !== undefined) {
+        const now = workshop.flatMap(entry => entry.options).map(option => workshopEntity(option, this.config)).filter(Boolean)
+          .map(id => `${id}=${hass?.states?.[id]?.state ?? ""}`).join("|");
+        if (now !== this.workshopEntityStates) this.renderAppearance();
+      }
       if (previousUser !== hass?.user?.id && this.config) this.setConfig(this.config);
       else if (!this.relevantChange(previous, hass)) {
         // History may become reachable without any watched state changing.
@@ -6743,13 +6763,24 @@ ${gridStyles}
       const sponsor = workshop.find(entry => entry.id === this.workshopView);
       const head = (title) => `<div class="ws-head"><button type="button" class="ws-back" data-workshop-back aria-label="${t("Back", "Назад")}">‹</button><h3>${escapeHtml(title)}</h3></div>`;
       const listHead = "";
-      if (sponsor) return `${head(sponsor.name)}<div class="ws-list">${sponsor.options.map(option => `<button type="button" class="ws-option" data-workshop-option="${escapeHtml(option.id)}" role="switch" aria-checked="${enabled[option.id] === true}">
-          <span><b>${text(option.label)}</b>${option.note ? `<small>${text(option.note)}</small>` : ""}</span><i aria-hidden="true"></i></button>`).join("")}</div>`;
+      const states = this.hassData?.states ?? {};
+      const optionButton = (option) => {
+        const entityId = workshopEntity(option, this.config);
+        if (!entityId) return `<button type="button" class="ws-option" data-workshop-option="${escapeHtml(option.id)}" role="switch" aria-checked="${enabled[option.id] === true}">
+          <span><b>${text(option.label)}</b>${option.note ? `<small>${text(option.note)}</small>` : ""}</span><i aria-hidden="true"></i></button>`;
+        const entity = states[entityId];
+        const missing = !entity || ["unavailable", "unknown"].includes(entity.state);
+        const extra = missing ? t(`No entity ${entityId} in Home Assistant.`, `У Home Assistant немає ${entityId}.`) : "";
+        return `<button type="button" class="ws-option" data-workshop-entity="${escapeHtml(entityId)}" role="switch" aria-checked="${entity?.state === "on"}"${missing || typeof this.hassData?.callService !== "function" ? " disabled" : ""}>
+          <span><b>${text(option.label)}</b>${option.note ? `<small>${text(option.note)}${extra ? ` ${escapeHtml(extra)}` : ""}</small>` : ""}</span><i aria-hidden="true"></i></button>`;
+      };
+      this.workshopEntityStates = workshop.flatMap(entry => entry.options).map(option => workshopEntity(option, this.config)).filter(Boolean)
+        .map(id => `${id}=${states[id]?.state ?? ""}`).join("|");
+      if (sponsor) return `${head(sponsor.name)}<div class="ws-list">${sponsor.options.map(optionButton).join("")}</div>`;
       // 0.8.49 · One flat list of every option (no sponsor pages); it scrolls when it grows past 4 rows.
       const options = workshop.flatMap(entry => entry.options);
       return `${listHead}<p class="ws-intro">${t("Personal options made at the request of sponsors and subscribers. Everything here is off by default.", "Персональні опції на побажання спонсорів і підписників. Усе тут вимкнено за замовчуванням.")}</p>
-        <div class="ws-list ws-flat">${options.length ? options.map(option => `<button type="button" class="ws-option" data-workshop-option="${escapeHtml(option.id)}" role="switch" aria-checked="${enabled[option.id] === true}">
-          <span><b>${text(option.label)}</b>${option.note ? `<small>${text(option.note)}</small>` : ""}</span><i aria-hidden="true"></i></button>`).join("") : `<p class="ws-empty">${t("Nothing here yet.", "Поки що порожньо.")}</p>`}</div>`;
+        <div class="ws-list ws-flat">${options.length ? options.map(optionButton).join("") : `<p class="ws-empty">${t("Nothing here yet.", "Поки що порожньо.")}</p>`}</div>`;
     }
 
     applyWorkshop() {
