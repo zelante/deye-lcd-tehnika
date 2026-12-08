@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.63";
+  const version = "Alpha 0.8.64";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -44,6 +44,10 @@
       { id:"inverter-leds", label:{ en:"Inverter LEDs", uk:"Індикатори інвертора" },
         note:{ en:"DC, AC, Normal and Alarm above the screen, as on the inverter: DC — solar power, AC — grid voltage above 50 V, Normal — the inverter works, Alarm — a fault.",
           uk:"DC, AC, Normal і Alarm над екраном, як на інверторі: DC — є сонце, AC — напруга мережі понад 50 В, Normal — інвертор працює, Alarm — несправність." } },
+      // 0.8.64 · light-grey inverter body around the screen, with a thick black bezel, as on the real front panel.
+      { id:"inverter-body", label:{ en:"Inverter body", uk:"Корпус інвертора" },
+        note:{ en:"Light-grey card background like the inverter case, and a thick black frame around the screen.",
+          uk:"Світло-сірий фон картки, як корпус інвертора, і товста чорна рамка навколо екрана." } },
       // 0.8.56 · Not a browser option: it switches an HA helper that the automation «Deye: струм заряду від мережі за P(U)» reads.
       { id:"pu-charge-limit", entity:{ key:"pu_charge_limit", fallback:"input_boolean.deye_pu_charge_limit" },
         label:{ en:"Grid charge current by P(U)", uk:"Струм заряду за P(U)" },
@@ -3664,6 +3668,18 @@
     /* Editor preview: the main screen without T, clock, weekday and gear; the editor draws its own rings on top. */
     :host([data-editor-preview]) :is([data-open-appearance],[data-clock-tap],[data-weekday],[data-gear]) { visibility:hidden; }
     :host([data-editor-preview]) .screen { pointer-events:none; }
+    /* Fork zelante · 0.8.64 «Inverter body»: grey case + black bezel. */
+    :host([data-workshop~="inverter-body"]) ha-card {
+      padding:12px; border-color:#b4b9be;
+      background:linear-gradient(180deg, #eef0f1 0%, #dfe2e4 55%, #cfd3d6 100%);
+      box-shadow:inset 0 1px 0 #fff, 0 1px 3px #0003;
+    }
+    :host([data-workshop~="inverter-body"]) :is(.screen, .bp, .details-screen, .settings) {
+      border-radius:9px; box-shadow:0 0 0 7px #0b0c0d, 0 0 0 8px #2a2d30, 0 2px 6px 8px #0003;
+    }
+    :host([data-workshop~="inverter-body"]) .leds { padding:2px 8px 14px; }
+    :host([data-workshop~="inverter-body"]) .settings { background:#0b0c0d; }
+    :host([data-workshop~="inverter-body"]) .led i { border-color:#8b9298; }
   `;
 
   const inverterCount = (config) => {
