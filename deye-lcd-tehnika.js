@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.56";
+  const version = "Alpha 0.8.57";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -1787,7 +1787,10 @@
       // An inverter without the grid must not pull the average voltage down.
       const live = rows.filter(({ index, row }) => Number.isFinite(row.v) && row.v > gridOffVoltage
         && String(states[config[inverterField(index, "grid_connected")]]?.state ?? "").toLowerCase() !== "off").map(({ row }) => row.v);
-      return live.length ? live.reduce((a, b) => a + b, 0) / live.length : 0;
+      if (live.length) return live.reduce((a, b) => a + b, 0) / live.length;
+      // Fork · with the grid cut off (e.g. an over-voltage trip) still show the voltage the inverter measures.
+      const measured = values.filter(value => value > gridOffVoltage);
+      return measured.length ? measured.reduce((a, b) => a + b, 0) / measured.length : 0;
     }
     const positive = tile.unit === "v" ? values.filter(value => value > 0) : values;
     const pool = positive.length ? positive : values;
