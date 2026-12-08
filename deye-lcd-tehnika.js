@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.61";
+  const version = "Alpha 0.8.62";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -1335,7 +1335,10 @@
       </label>`;
     }
     const fieldInput = `<input type="text" inputmode="${kind === "time" ? "text" : "decimal"}" autocomplete="off" placeholder="—" ${aria} disabled${kind === "select" ? " hidden" : ""}/>`;
-    const select = kind === "select" ? `<select ${aria} disabled><option value="">—</option></select>` : "";
+    // Fork · 0.8.62: the native <select> stays as the value holder; a compact in-card list replaces its picker,
+    // which the HA Android app opens as a full-screen dialog.
+    const select = kind === "select" ? `<select class="lcd-native-select" ${aria} disabled tabindex="-1" aria-hidden="true"><option value="">—</option></select>` +
+      `<button type="button" class="lcd-drop" data-drop aria-haspopup="listbox" aria-expanded="false" ${aria} disabled><span class="lcd-drop-text">—</span><span class="lcd-drop-caret" aria-hidden="true">▾</span></button>` : "";
     const input = select + fieldInput;
     const stepButton = (direction, glyph, text) =>
       `<button type="button" data-local-step="${direction}" ${textAttributes(text, "label")} aria-label="${text.uk}" disabled>${glyph}</button>`;
@@ -2337,6 +2340,34 @@
     .lcd-number input:disabled,.lcd-number select:disabled { opacity:1; -webkit-text-fill-color:currentColor; }
     .lcd-number input::placeholder { color:inherit; opacity:.7; }
     .lcd-number select { text-overflow:ellipsis; cursor:pointer; }
+    .lcd-number select.lcd-native-select { display:none; }
+    .native-number .lcd-drop {
+      flex:1 1 auto; box-sizing:border-box; display:flex; align-items:center; justify-content:center; gap:.6cqi; min-width:0; width:100%; height:100%;
+      padding:0 .6cqi; border:0; border-radius:2px; background:transparent; color:inherit; font:inherit; cursor:pointer;
+      font-variant-numeric:tabular-nums;
+    }
+    .lcd-drop[hidden] { display:none; }
+    .lcd-drop:disabled { cursor:default; }
+    .lcd-drop-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+    .lcd-drop-caret { flex:none; font-size:.8em; opacity:.75; transition:transform .15s; }
+    .lcd-drop:disabled .lcd-drop-caret { opacity:.3; }
+    .lcd-drop[aria-expanded="true"] .lcd-drop-caret { transform:rotate(180deg); }
+    .lcd-drop:focus-visible { outline:2px solid var(--lcd-line); outline-offset:1px; }
+    .lcd-dropdown {
+      position:absolute; z-index:30; box-sizing:border-box; display:flex; flex-direction:column; overflow:auto; padding:.4cqi 0;
+      border:1px solid var(--lcd-line); border-radius:3px; background:var(--lcd-field); color:var(--lcd-dark);
+      box-shadow:0 1.2cqi 3cqi #0008; font-variant-numeric:tabular-nums;
+    }
+    .lcd-dropdown[hidden] { display:none; }
+    .lcd-dropdown button {
+      display:flex; align-items:center; gap:1cqi; box-sizing:border-box; width:100%; min-height:6.4cqi; padding:.4cqi 1.6cqi;
+      border:0; background:transparent; color:inherit; font:inherit; text-align:start; cursor:pointer; white-space:nowrap;
+    }
+    .lcd-dropdown button span { flex:1 1 auto; }
+    .lcd-dropdown button::after { content:""; flex:none; width:1em; text-align:center; }
+    .lcd-dropdown button[aria-selected="true"] { background:color-mix(in srgb, var(--lcd-line) 55%, transparent); font-weight:700; }
+    .lcd-dropdown button[aria-selected="true"]::after { content:"✓"; }
+    .lcd-dropdown button:hover,.lcd-dropdown button:focus-visible { background:color-mix(in srgb, var(--lcd-line) 35%, transparent); outline:none; }
     .lcd-number option { color:var(--lcd-dark); background:var(--lcd-field); }
     .lcd-unit { padding-inline-end:.45cqi; flex:none; font-size:.82em; }
     .lcd-number-value[data-unit] { justify-content:center; }
@@ -2950,7 +2981,7 @@
     .lcd-setting[data-unbound] { cursor:help; opacity:.62; }
     .lcd-setting[data-unbound] .lcd-number-value,.lcd-setting[data-unbound] input { border-style:dashed; }
     .lcd-setting[data-unbound] input,.lcd-setting[data-unbound] select,.lcd-setting[data-unbound] button { pointer-events:none; }
-    .lcd-setting[data-unbound] select { color:transparent; }
+    .lcd-setting[data-unbound] select,.lcd-setting[data-unbound] .lcd-drop { color:transparent; }
     .lcd-setting[data-unbound]::after {
       content:"?"; position:absolute; top:-1.6cqi; right:-1.4cqi; width:3.6cqi; height:3.6cqi; border-radius:50%;
       display:grid; place-items:center; font:700 2.4cqi/1 var(--lcd-font); background:#8a949c; color:#fff; pointer-events:none;
@@ -6437,7 +6468,7 @@ ${gridStyles}
           for (const setting of element.querySelectorAll("[data-setting]")) {
             const name = setting.dataset.setting;
             const view = {
-              name, element: setting, input: setting.querySelector("input"), select: setting.querySelector("select"),
+              name, element: setting, input: setting.querySelector("input"), select: setting.querySelector("select"), drop: setting.querySelector("[data-drop]"),
               unit: setting.querySelector(".lcd-unit"), steppers: [...setting.querySelectorAll("[data-local-step]")],
             };
             if (!fields.has(name)) fields.set(name, []);
@@ -6454,6 +6485,10 @@ ${gridStyles}
               });
             }
             view.select?.addEventListener("change", () => this.stageSetting(view, view.select.value));
+            view.drop?.addEventListener("click", () => this.toggleDropdown(view));
+            view.drop?.addEventListener("keydown", (event) => {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); this.openDropdown(view); }
+            });
             for (const button of view.steppers) {
               button.addEventListener("click", () => this.nudgeSetting(view, Number(button.dataset.localStep)));
             }
@@ -7374,6 +7409,7 @@ ${gridStyles}
     }
 
     closeSettings() {
+      this.closeDropdown?.(false);
       this.closeUnboundHelp();
       if (this.settingsScreen.hidden) return;
       this.settingsSession++;
@@ -7384,6 +7420,7 @@ ${gridStyles}
     }
 
     backFromSettings() {
+      this.closeDropdown(false);
       if (this.settingsMenuId === null) {
         this.closeSettings();
         return;
@@ -7396,7 +7433,107 @@ ${gridStyles}
       tile.focus({ preventScroll: true });
     }
 
+    toggleDropdown(view) {
+      if (this.dropdown?.view === view) this.closeDropdown(true);
+      else this.openDropdown(view);
+    }
+
+    openDropdown(view) {
+      const { drop, select, element } = view;
+      if (!drop || drop.disabled || drop.hidden) return;
+      this.closeDropdown(false);
+      const page = element.closest(".settings-page");
+      const list = document.createElement("div");
+      list.className = "lcd-dropdown";
+      list.setAttribute("role", "listbox");
+      list.setAttribute("aria-label", drop.getAttribute("aria-label") ?? "");
+      for (const option of select.options) {
+        if (option.value === "") continue;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.setAttribute("role", "option");
+        button.dataset.value = option.value;
+        const label = document.createElement("span");
+        label.textContent = option.textContent;
+        button.append(label);
+        button.addEventListener("click", () => this.pickDropdown(option.value));
+        list.append(button);
+      }
+      list.addEventListener("keydown", (event) => this.dropdownKey(event));
+      page.append(list);
+      // Under the field (or above it when the page has no room), at least as wide as the field.
+      const field = drop.closest(".lcd-number-value") ?? drop;
+      const box = field.getBoundingClientRect(), pageBox = page.getBoundingClientRect();
+      const scale = page.offsetWidth ? pageBox.width / page.offsetWidth : 1;
+      const left = (box.left - pageBox.left) / scale, top = (box.top - pageBox.top) / scale;
+      const width = box.width / scale, height = box.height / scale;
+      list.style.fontSize = getComputedStyle(drop).fontSize;
+      list.style.minWidth = `${width}px`;
+      list.style.left = `${left}px`;
+      const below = page.clientHeight - (top + height) - 4, above = top - 4;
+      const needed = list.scrollHeight;
+      if (needed <= below || below >= above) {
+        list.style.top = `${top + height + 2}px`;
+        list.style.maxHeight = `${Math.max(below, 60)}px`;
+      } else {
+        list.style.bottom = `${page.clientHeight - top + 2}px`;
+        list.style.maxHeight = `${Math.max(above, 60)}px`;
+      }
+      const overflow = left + list.offsetWidth - page.clientWidth;
+      if (overflow > 0) list.style.left = `${Math.max(0, left - overflow - 2)}px`;
+      this.dropdown = { view, list };
+      drop.setAttribute("aria-expanded", "true");
+      this.markDropdown();
+      (list.querySelector('[aria-selected="true"]') ?? list.querySelector("button"))?.focus({ preventScroll: true });
+      list.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
+      this.onDropdownOutside ??= (event) => {
+        if (!this.dropdown) return;
+        const path = event.composedPath();
+        if (path.includes(this.dropdown.list) || path.includes(this.dropdown.view.drop)) return;
+        this.closeDropdown(false);
+      };
+      document.addEventListener("pointerdown", this.onDropdownOutside, true);
+    }
+
+    markDropdown() {
+      if (!this.dropdown) return;
+      const { view, list } = this.dropdown;
+      for (const button of list.querySelectorAll("button")) button.setAttribute("aria-selected", String(button.dataset.value === view.select.value));
+    }
+
+    pickDropdown(value) {
+      if (!this.dropdown) return;
+      const { view } = this.dropdown;
+      this.closeDropdown(true);
+      if (view.select.value === value && !this.settingsDrafts?.has(view.name)) return;
+      view.select.value = value;
+      view.select.dispatchEvent(new Event("change"));
+    }
+
+    dropdownKey(event) {
+      const buttons = [...this.dropdown.list.querySelectorAll("button")];
+      const index = buttons.indexOf(this.shadowRoot.activeElement);
+      const move = (to) => { event.preventDefault(); buttons[Math.max(0, Math.min(buttons.length - 1, to))]?.focus(); };
+      if (event.key === "ArrowDown") move(index + 1);
+      else if (event.key === "ArrowUp") move(index - 1);
+      else if (event.key === "Home") move(0);
+      else if (event.key === "End") move(buttons.length - 1);
+      else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); this.closeDropdown(true); }
+      else if (event.key === "Tab") this.closeDropdown(false);
+    }
+
+    closeDropdown(refocus) {
+      if (!this.dropdown) return;
+      const { view, list } = this.dropdown;
+      this.dropdown = null;
+      list.remove();
+      view.drop.setAttribute("aria-expanded", "false");
+      if (this.onDropdownOutside) document.removeEventListener("pointerdown", this.onDropdownOutside, true);
+      if (refocus) view.drop.focus({ preventScroll: true });
+    }
+
     goToSettingsPage(menuId, page) {
+      this.closeDropdown(false);
       const menu = settingsMenus.find(({ id }) => id === menuId);
       if (this.savingSettings || !menu || page < 0 || page >= (menu.pages?.length ?? 1)) return;
       this.clearNumeric();
@@ -7777,6 +7914,16 @@ ${gridStyles}
             view.options = list;
           }
           select.value = value ?? "";
+        }
+        if (view.drop) {
+          view.drop.hidden = select.hidden;
+          view.drop.disabled = select.disabled;
+          const chosen = select.selectedOptions?.[0];
+          view.drop.querySelector(".lcd-drop-text").textContent = chosen ? chosen.textContent : (value ?? "—");
+          if (this.dropdown?.view === view) {
+            if (view.drop.disabled || view.drop.hidden) this.closeDropdown(false);
+            else this.markDropdown();
+          }
         }
       }
       if (input.type === "radio") input.checked = input.value === value;
