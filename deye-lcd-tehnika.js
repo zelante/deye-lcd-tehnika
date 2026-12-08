@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.57";
+  const version = "Alpha 0.8.58";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -1564,7 +1564,8 @@
   const lockedSettings = new Set(["basic_factory_reset"]);
   const lockedSetting = { current: null, targets: [], locked: true };
   // The Grid Setting menu shows values only: on the inverter itself it usually needs a password.
-  const readOnlyMenus = new Set(["grid"]);
+  // Fork zelante · 0.8.58: Grid Setting is editable too (every change still asks first). Add "grid" back to make it view-only.
+  const readOnlyMenus = new Set([]);
   const riskySettings = {
     basic_lock: pair("The inverter may then refuse every change, including changes from this card. It can be unlocked only on the inverter itself.",
       "Після цього інвертор може заборонити будь-які зміни, зокрема з цієї картки. Зняти блокування можна лише на самому інверторі."),
