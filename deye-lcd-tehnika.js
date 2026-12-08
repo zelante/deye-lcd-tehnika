@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.60";
+  const version = "Alpha 0.8.61";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -321,7 +321,7 @@
         radio("grid_frequency", "50", "50Hz", "50 Гц", 125, 104, 77),
         radio("grid_frequency", "60", "60Hz", "60 Гц", 125, 129, 77),
         label("INV Output Voltage", "Вихідна напруга", 204, 116, 134, "center"),
-        { ...number("grid_output_voltage", "INV Output Voltage", "Вихідна напруга інвертора", 216, 136, 116, "V"), domain: ["number", "select"] },
+        { ...number("grid_output_voltage", "INV Output Voltage", "Вихідна напруга інвертора", 216, 136, 116, "V"), kind: "select", domain: ["number", "select"] },
         label("Grid Type", "Тип мережі", 10, 179, 101),
         radio("grid_type", "single", "Single Phase", "Одна фаза", 113, 182, 223),
         radio("grid_type", "split", "120/240V Split Phase", "120/240 В · розщеплена", 113, 207, 223),
