@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.58";
+  const version = "Alpha 0.8.59";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -7988,10 +7988,22 @@ ${gridStyles}
       return lang === "en" ? names[0] : names[1];
     }
 
+    // Fork · 0.8.59: integrations such as ha-solarman store int(value / scale), so 51.55 / 0.01 = 5154.999… is
+    // written as 5154 (51.54). Nudge the value a hair away from zero (well below any register step) so the
+    // truncation lands on the intended register value. Never pushes past the entity's min/max.
+    numberWriteValue(id, value) {
+      const number = Number(value);
+      if (!Number.isFinite(number) || number === 0) return number;
+      const { min, max } = this.hassData?.states?.[id]?.attributes ?? {};
+      const nudged = number + Math.sign(number) * Math.max(Math.abs(number), 1) * 1e-9;
+      if ((Number.isFinite(max) && nudged > max) || (Number.isFinite(min) && nudged < min)) return number;
+      return nudged;
+    }
+
     async writeSetting({ id, domain }, value) {
       try {
         const target = { entity_id: id };
-        if (domain === "number") await this.hassData.callService(domain, "set_value", { value }, target);
+        if (domain === "number") await this.hassData.callService(domain, "set_value", { value:this.numberWriteValue(id, value) }, target);
         else if (domain === "select") await this.hassData.callService(domain, "select_option", { option: value }, target);
         else if (domain === "time") await this.hassData.callService(domain, "set_value", { time: value }, target);
         else if (domain === "datetime") await this.hassData.callService(domain, "set_value", { datetime:value }, target);
@@ -8353,7 +8365,7 @@ ${gridStyles}
         } else if (kind === "toggle") {
           await this.hassData.callService(domain, entity.state === "on" ? "turn_off" : "turn_on", {}, target);
         } else if (kind === "number") {
-          await this.hassData.callService(domain, "set_value", { value:Number(state.value) }, target);
+          await this.hassData.callService(domain, "set_value", { value:this.numberWriteValue(target.entity_id, state.value) }, target);
         } else if (kind === "select") {
           await this.hassData.callService(domain, "select_option", { option:state.value }, target);
         }
