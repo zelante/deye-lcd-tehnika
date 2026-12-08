@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.62";
+  const version = "Alpha 0.8.63";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -662,6 +662,43 @@
     return sums;
   }
 
+  // Fork · 0.8.63: per-tile history. Aggregates several series the way the tile does (sum / average / highest).
+  function combineHistory(series, agg) {
+    if (series.length === 1) return series[0];
+    if (agg === "sum") return sumHistory(series);
+    const events = series.flatMap((points, index) => points.map(point => ({ ...point, index })));
+    events.sort((a, b) => a.time - b.time);
+    const values = new Array(series.length).fill(null);
+    const out = [];
+    for (let index = 0; index < events.length;) {
+      const time = events[index].time;
+      while (events[index]?.time === time) { const sample = events[index++]; values[sample.index] = sample.value; }
+      const known = values.filter(Number.isFinite);
+      out.push({ time, value:!known.length ? null : agg === "max" ? Math.max(...known) : known.reduce((a, b) => a + b, 0) / known.length });
+    }
+    return out;
+  }
+
+  // History rows of one entity as tile values (same unit conversion as the tile itself).
+  function metricPoints(rows, start, end, tile, defaultUnit) {
+    if (!Array.isArray(rows)) return [];
+    let unitOfMeasurement = defaultUnit;
+    const points = [];
+    for (const row of rows) {
+      const stamp = row.lu ?? row.lc ?? row.last_updated ?? row.last_changed;
+      const timestamp = typeof stamp === "number" ? stamp * 1000 : Date.parse(stamp);
+      if (!Number.isFinite(timestamp) || timestamp > end) continue;
+      unitOfMeasurement = (row.a ?? row.attributes)?.unit_of_measurement ?? unitOfMeasurement;
+      const fake = { x:{ state:row.s ?? row.state, attributes:{ unit_of_measurement:unitOfMeasurement } } };
+      let value = gridValue(tile.k, tile.unit, "x", fake);
+      if (tile.unit === "kw" && value !== null) value /= 1000;
+      const point = { time:Math.max(start, timestamp), value:Number.isFinite(value) ? value : null };
+      if (points.at(-1)?.time === point.time) points.pop();
+      points.push(point);
+    }
+    return points;
+  }
+
   // 0.8.41 · Batteries without SOC: a voltage entity in the «Charge» field is volts, not percent.
   const socInVolts = (entity) => ["v", "в"].includes(String(entity?.attributes?.unit_of_measurement ?? "").trim().toLowerCase());
   function charge(entity) {
@@ -1223,7 +1260,7 @@
     return samples;
   }
 
-  function historyPlot(points, fullStart, fullEnd, zone, english = false, view = null) {
+  function historyPlot(points, fullStart, fullEnd, zone, english = false, view = null, axis = null) {
     const left = 45, right = 379, top = 16, bottom = 121;
     // 0.8.33 · zoom: only the visible window is sampled, so a short window shows every recorded change (down to seconds).
     const start = view?.start ?? fullStart, end = view?.end ?? fullEnd;
@@ -1235,13 +1272,14 @@
     }
     if (before) visible.unshift({ ...before, time:start });
     const samples = plotSamples(visible, start, end, right - left);
-    let low = 0, high = 0;
+    let low = axis?.fit ? Infinity : 0, high = axis?.fit ? -Infinity : 0;
     for (const { value } of samples) {
       if (value === null) continue;
       low = Math.min(low, value);
       high = Math.max(high, value);
     }
-    if (low === high) high = 1;
+    if (!Number.isFinite(low)) { low = 0; high = 1; }
+    if (low === high) { low -= axis?.fit ? 1 : 0; high += 1; }
     const interval = (high - low) / 3;
     const magnitude = 10 ** Math.floor(Math.log10(interval));
     const step = [1, 2, 2.5, 5, 10].find(size => interval <= size * magnitude) * magnitude;
@@ -1272,8 +1310,9 @@
       previous = value;
     }
     if (previous !== null) trace.push(`H${right}`);
-    return `<svg viewBox="0 0 390 150" role="img" data-history-plot aria-label="${english ? "Power over the past 24 hours in kW" : "Графік потужності за останні 24 години у кіловатах"}">
-      <text x="4" y="9">${english ? "kW" : "кВт"}</text>
+    const ariaLabel = axis ? `${axis.label} · 24 h` : english ? "Power over the past 24 hours in kW" : "Графік потужності за останні 24 години у кіловатах";
+    return `<svg viewBox="0 0 390 150" role="img" data-history-plot aria-label="${escapeHtml(ariaLabel)}">
+      <text x="4" y="9">${escapeHtml(axis ? axis.unit : english ? "kW" : "кВт")}</text>
       ${horizontal}${vertical}
       <path class="history-trace" d="${trace.join(" ")}"/>
     </svg>`;
@@ -1632,7 +1671,7 @@
     ] },
     grid: { sub:"phases", tiles:[
       gridTile("power", "Power", "Потужність", "kw", "sum", "grid_power", { main:true }),
-      gridTile("voltage", "Voltage", "Напруга", "v", "avgOn", "grid_voltage", { fromSub:true }),
+      gridTile("voltage", "Voltage", "Напруга", "v", "avgOn", "grid_voltage", { fromSub:true, whole:true }),
       gridTile("today", "Imported today", "Спожито за добу", "kwh", "sum", "grid_energy_today"),
       gridTile("current", "Current", "Струм", "a", "sum", "grid_current", { fromSub:true }),
       gridTile("status", "Grid", "Мережа", "none", "status", "grid_connected", { dom:"binary_sensor" }),
@@ -1646,13 +1685,13 @@
     ] },
     load: { sub:"phases", tiles:[
       gridTile("power", "Power", "Потужність", "kw", "sum", "load_power", { main:true }),
-      gridTile("voltage", "Voltage", "Напруга", "v", "avg", "load_voltage", { fromSub:true }),
+      gridTile("voltage", "Voltage", "Напруга", "v", "avg", "load_voltage", { fromSub:true, whole:true }),
       gridTile("current", "Current", "Струм", "a", "sum", "load_current", { fromSub:true }),
       gridTile("today", "Today", "Сьогодні", "kwh", "sum", "load_energy_today"),
     ] },
     generator: { sub:"phases", tiles:[
       gridTile("power", "Power", "Потужність", "kw", "sum", "generator_power", { main:true }),
-      gridTile("voltage", "Voltage", "Напруга", "v", "avg", "generator_voltage", { fromSub:true }),
+      gridTile("voltage", "Voltage", "Напруга", "v", "avg", "generator_voltage", { fromSub:true, whole:true }),
       gridTile("current", "Current", "Струм", "a", "sum", "generator_current", { fromSub:true }),
       gridTile("today", "Today", "Сьогодні", "kwh", "sum", "generator_energy_today"),
       // 0.8.40 · The GEN Signal for the generator icon, linked right here (one for the whole card).
@@ -1661,7 +1700,7 @@
   };
   gridLayouts.micro = { tiles:[
     gridTile("power", "Power", "Потужність", "kw", "sum", "micro_power", { main:true }),
-    gridTile("voltage", "Voltage", "Напруга", "v", "avg", "micro_voltage"),
+    gridTile("voltage", "Voltage", "Напруга", "v", "avg", "micro_voltage", { whole:true }),
     gridTile("current", "Current", "Струм", "a", "sum", "micro_current"),
     gridTile("frequency", "Frequency", "Частота", "hz", "avg", "micro_frequency"),
     gridTile("today", "Today", "Сьогодні", "kwh", "sum", "micro_energy_today"),
@@ -1819,6 +1858,8 @@
     if (tile.unit === "kwh") return Math.abs(value) >= 1000
       ? { text:format.format(Math.round(value / 100) / 10), unit:unit("mwh") } : { text:format.format(Math.round(value * 10) / 10), unit:unit("kwh") };
     if (tile.unit === "pct") return { text:String(Math.round(value)), unit:"%" };
+    // Fork · 0.8.63: AC voltages in whole volts (248 V, not 247.9 V).
+    if (tile.whole) return { text:format.format(Math.round(value)), unit:unit(tile.unit) };
     return { text:format.format(Math.round(value * 10) / 10), unit:unit(tile.unit) };
   }
 
@@ -2041,7 +2082,9 @@
         const row = gridReading(config, states, source, tile, index);
         return `<span><i>#${index + 1}</i><b>${escapeHtml(gridFormat(tile, row?.v ?? null, english).text)}</b></span>`;
       }).join("")}</div>` : "";
-      return `<div class="g-tile${sizeClass(n)}" style="order:${n * 2}"><dt>${L(tile.label)}</dt><dd>${escapeHtml(total.text)}<small>${escapeHtml(total.unit)}</small></dd>${parallel ? `<span class="g-agg">${L(gridAggText[tile.agg] ?? gridAggText.avg)}</span>` : ""}${split}</div>`;
+      const active = (o.metric ?? "power") === tile.k;
+      const tap = o.chartTiles ? ` data-gmetric="${tile.k}" role="button" tabindex="0" aria-pressed="${active}" title="${escapeHtml(t("Show the 24 h graph", "Показати графік за 24 год"))}"` : "";
+      return `<div class="g-tile${sizeClass(n)}${o.chartTiles ? " g-tap" : ""}${o.chartTiles && active ? " on" : ""}" style="order:${n * 2}"${tap}><dt>${L(tile.label)}</dt><dd>${escapeHtml(total.text)}<small>${escapeHtml(total.unit)}</small></dd>${parallel ? `<span class="g-agg">${L(gridAggText[tile.agg] ?? gridAggText.avg)}</span>` : ""}${split}</div>`;
     };
     if (o.page === "sub") {
       return indices.map(index => {
@@ -2108,6 +2151,10 @@
     .g-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:9px 9px 7px}
     .g-tiles[data-n="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
     .g-tiles[data-n="bat"],.g-tiles[data-n="5"]{grid-template-columns:repeat(6,minmax(0,1fr))}
+    .g-tile.g-tap{cursor:pointer;transition:border-color .15s,box-shadow .15s}
+    .g-tile.g-tap:hover{border-color:var(--details-rule)}
+    .g-tile.g-tap.on{border-color:var(--details-trace,#aeedfc);box-shadow:inset 0 0 0 1px var(--details-trace,#aeedfc)}
+    .g-tile.g-tap:focus-visible{outline:2px solid var(--details-trace,#aeedfc);outline-offset:1px}
     .g-tile.half{grid-column:span 3}.g-tile.third{grid-column:span 2}
     .g-tile{min-width:0;margin:0;padding:5px 3px 6px;text-align:center;border:1px solid var(--details-metric-edge);border-radius:4px;background:var(--details-metric-face);display:flex;flex-direction:column;align-items:center;gap:1px;position:relative}
     .g-tile dt{color:var(--details-muted);font-size:clamp(10px,2.9cqi,14px);overflow-wrap:anywhere}
@@ -6338,17 +6385,26 @@ ${gridStyles}
       this.detailsTitle = select("#details-title");
       this.detailsBody = select("[data-details-body]");
       this.detailsBody.addEventListener("click", event => {
+        const metricTile = event.target.closest("[data-gmetric]");
+        if (metricTile && this.detailsKey) { this.selectHistoryMetric(metricTile.dataset.gmetric); return; }
         const button = event.target.closest("[data-gact]");
         if (!button || !this.detailsKey) return;
         const page = button.dataset.gact === "sub" ? "sub" : button.dataset.gact === "chart" ? "chart" : null;
         if (!page) return;
         this.detailsPage = page;
+        if (page === "chart" && this.historyMetric) { this.historyMetric = null; this.detailsData = null; this.chartView = null; }
         this.updateDetails();
         if (page === "chart") {
           if (this.detailsData) this.renderDetailsHistory();
           else this.loadDetailsHistory();
         }
         this.detailsTitle.focus({ preventScroll: true });
+      });
+      this.detailsBody.addEventListener("keydown", event => {
+        const metricTile = event.target.closest?.("[data-gmetric]");
+        if (!metricTile || (event.key !== "Enter" && event.key !== " ")) return;
+        event.preventDefault();
+        this.selectHistoryMetric(metricTile.dataset.gmetric);
       });
       this.historySection = select(".details-history");
       this.historyHeading = select("#details-history-title");
@@ -6968,6 +7024,7 @@ ${gridStyles}
       this.detailsSplit = false;
       this.detailsData = null;
       this.historyMode = "day";
+      this.historyMetric = null;
       this.chartView = null;
       this.detailsScreen.dataset.source = gauge.source;
       this.screen.setAttribute("hidden", "");
@@ -7028,11 +7085,15 @@ ${gridStyles}
       const month = this.historyMode === "month";
       this.historyMonth.setAttribute("aria-pressed", String(month));
       this.historyToggle.hidden = !canSplit || month;
+      const metricTile = this.historyMetric ? layout.tiles.find(tile => tile.k === this.historyMetric) : null;
+      if (metricTile) this.historyToggle.hidden = true;
       if (month) this.historyHeading.textContent = this.t("Energy per day · 30 days", "Енергія по днях · 30 днів");
+      else if (metricTile) this.historyHeading.textContent = `${this.t(metricTile.label.en, metricTile.label.uk)} · ${this.t("24 h", "24 год")}`;
       else this.historyHeading.textContent = this.detailsSplit && canSplit ? this.t("Power by inverter · 24 h", "Потужність по інверторах · 24 год")
         : canSplit ? this.t("Combined power · 24 h", "Загальна потужність · 24 год") : this.t("Power · 24 h", "Потужність · 24 год");
       const html = page === "chart" ? "" : gridBodyHtml({
         config:this.config, states, source, page, edit:false, t:this.t.bind(this), english, soc:this.runtimeSoc ?? null,
+        metric:this.historyMetric, chartTiles:page === "main" && this.historyMode !== "month",
         dual:source === "battery" && this.inverterCount === 1 && this.screen.dataset.battery === "dual",
       });
       this.detailsBody.hidden = page === "chart";
@@ -7048,13 +7109,14 @@ ${gridStyles}
 
     renderDetailsHistory() {
       if (!this.detailsData || !this.detailsKey) return;
-      const { series, start, end, zone, missing, duplicate } = this.detailsData;
-      const empty = this.t("No power records in the last 24 hours.", "Немає записів потужності за останні 24 години.");
+      const { series, start, end, zone, missing, duplicate, axis } = this.detailsData;
+      const empty = axis ? this.t("No records in the last 24 hours.", "Немає записів за останні 24 години.")
+        : this.t("No power records in the last 24 hours.", "Немає записів потужності за останні 24 години.");
       const choose = this.t("Select a power sensor in the card editor.", "Виберіть датчик потужності в редакторі картки.");
       const plot = points => points.some(point => point.value !== null)
-        ? historyPlot(points, start, end, zone, preferEnglish(this.config), this.chartView) : "";
+        ? historyPlot(points, start, end, zone, preferEnglish(this.config), this.chartView, axis ?? null) : "";
       this.refreshZoomButton();
-      if (this.detailsSplit && series.length > 1) {
+      if (!axis && this.detailsSplit && series.length > 1) {
         const parts = series.map(({ index, id, points }) => {
           const title = this.t(`Inverter ${index + 1}`, `Інвертор ${index + 1}`);
           const displayPoints = this.detailsKey === "battery_power" && this.config.battery_power_x2 === true ? points.map(point => ({ ...point, value:point.value === null ? null : point.value * 2 })) : points;
@@ -7073,9 +7135,64 @@ ${gridStyles}
       }
       const sets = series.filter(({ id }) => id).map(({ points }) => points);
       const rawPoints = sets.length <= 1 ? sets[0] ?? [] : sumHistory(sets);
-      const graphPoints = this.detailsKey === "battery_power" && this.config.battery_power_x2 === true ? rawPoints.map(point => ({ ...point, value:point.value === null ? null : point.value * 2 })) : rawPoints;
+      const graphPoints = !axis && this.detailsKey === "battery_power" && this.config.battery_power_x2 === true ? rawPoints.map(point => ({ ...point, value:point.value === null ? null : point.value * 2 })) : rawPoints;
       const chart = plot(graphPoints);
       this.showHistory(chart ? "" : empty, chart);
+    }
+
+    selectHistoryMetric(key) {
+      const gauge = gaugeByKey[this.detailsKey];
+      if (!gauge) return;
+      const metric = key === "power" ? null : key;
+      const layout = gridLayouts[gauge.source];
+      const changed = metric !== (this.historyMetric ?? null);
+      this.historyMetric = metric;
+      this.chartView = null;
+      if (layout.chartPage) this.detailsPage = "chart";
+      this.updateDetails();
+      if (changed || layout.chartPage || !this.detailsData) this.loadDetailsHistory();
+      this.historySection.scrollIntoView?.({ block:"nearest", behavior:"smooth" });
+    }
+
+    // Fork · 0.8.63: 24 h history of one tile (voltage, current, energy, SOC, temperature…).
+    async loadMetricHistory(gauge, tile) {
+      const hass = this.hassData, config = this.config, source = gauge.source;
+      const request = ++this.historyRequest;
+      this.detailsData = null;
+      const groups = gridInverters(config, source).map(index => {
+        const id = config[inverterField(index, tile.field)];
+        if (hasEditorBinding(id)) return [id];
+        if (tile.fromSub && gridHasSub(config, source)) return gridColumns(config, source, index)
+          .map(column => config[inverterField(index, gridSubField(source, column, tile.k))]).filter(hasEditorBinding);
+        return [];
+      }).filter(ids => ids.length);
+      const end = Date.now(), start = end - historyDuration, zone = hass?.config?.time_zone;
+      const entityIds = [...new Set(groups.flat())];
+      if (!entityIds.length) { this.showHistory(this.t("No entity is linked to this reading.", "До цього показника не прив'язано сутність.")); return; }
+      if (typeof hass?.callWS !== "function") {
+        this.showHistory(this.t("Home Assistant history is temporarily unavailable.", "Історія Home Assistant тимчасово недоступна."));
+        return;
+      }
+      this.showHistory(this.t("Loading history…", "Завантажую історію…"));
+      try {
+        const history = await hass.callWS({
+          type:"history/history_during_period", start_time:new Date(start).toISOString(), end_time:new Date(end).toISOString(),
+          entity_ids:entityIds, include_start_time_state:true, significant_changes_only:false, minimal_response:true, no_attributes:true,
+        });
+        if (request !== this.historyRequest) return;
+        const series = (ids) => ids.map(id => metricPoints(history?.[id], start, end, tile, hass.states?.[id]?.attributes?.unit_of_measurement));
+        // Phases of one inverter are averaged (voltage) or summed (current) like the tile; inverters are combined by the tile's rule.
+        const perInverter = groups.map(ids => combineHistory(series(ids), tile.unit === "a" ? "sum" : "avg"));
+        const agg = tile.agg === "sum" ? "sum" : tile.agg === "max" ? "max" : "avg";
+        const points = combineHistory(perInverter, agg);
+        const english = preferEnglish(config);
+        const unit = tile.unit === "pct" ? "%" : english ? gridUnits[tile.unit]?.en ?? "" : gridUnits[tile.unit]?.uk ?? "";
+        this.detailsData = { series:[{ index:0, id:"metric", points }], start, end, zone, missing:false, duplicate:false,
+          axis:{ unit, label:this.t(tile.label.en, tile.label.uk), fit:tile.unit !== "kwh" && tile.unit !== "pct" } };
+        this.renderDetailsHistory();
+      } catch {
+        if (request === this.historyRequest) this.showHistory(this.t("Could not load Home Assistant history.", "Не вдалося завантажити історію Home Assistant."));
+      }
     }
 
     async loadDetailsHistory() {
@@ -7083,6 +7200,12 @@ ${gridStyles}
       if (!gauge) return;
       this.refreshZoomButton();
       if (this.historyMode === "month") { await this.loadMonthHistory(); return; }
+      const metricTile = this.historyMetric ? gridLayouts[gauge.source].tiles.find(tile => tile.k === this.historyMetric) : null;
+      if (metricTile) {
+        if (gauge.source === "battery" && this.detailsPage !== "chart") { ++this.historyRequest; this.detailsData = null; return; }
+        await this.loadMetricHistory(gauge, metricTile);
+        return;
+      }
       // The battery chart lives on its own page: fetch it only once that page is opened.
       if (gauge.source === "battery" && this.detailsPage !== "chart") { ++this.historyRequest; this.detailsData = null; return; }
       const series = powerSources(this.config, gauge);
