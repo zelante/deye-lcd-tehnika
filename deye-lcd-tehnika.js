@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.59";
+  const version = "Alpha 0.8.60";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -1588,7 +1588,8 @@
 
   function sameSetting(first, second) {
     if (typeof first !== "number" || typeof second !== "number") return first === second;
-    return Math.abs(first - second) < 1e-8;
+    // 0.8.60: relative tolerance, so an integration echoing the nudged write (60.00000000006) still confirms 60.
+    return Math.abs(first - second) <= 1e-8 * Math.max(1, Math.abs(first), Math.abs(second));
   }
 
   function validateSettingNumber(text, attributes, translate = (_, uk) => uk) {
@@ -7266,7 +7267,10 @@ ${gridStyles}
 
     settingText(value) {
       if (value === null) return "";
-      return typeof value === "number" ? this.t(String(value), String(value).replace(".", ",")) : String(value);
+      if (typeof value !== "number") return String(value);
+      // 0.8.60: hide float noise (60.00000006 → 60) without touching real register precision.
+      const text = String(Number.isFinite(value) ? Number(value.toPrecision(10)) : value);
+      return this.t(text, text.replace(".", ","));
     }
 
     settingLabel(view) {
@@ -7995,7 +7999,7 @@ ${gridStyles}
       const number = Number(value);
       if (!Number.isFinite(number) || number === 0) return number;
       const { min, max } = this.hassData?.states?.[id]?.attributes ?? {};
-      const nudged = number + Math.sign(number) * Math.max(Math.abs(number), 1) * 1e-9;
+      const nudged = number + Math.sign(number) * Math.max(Math.abs(number), 1) * 1e-12;
       if ((Number.isFinite(max) && nudged > max) || (Number.isFinite(min) && nudged < min)) return number;
       return nudged;
     }
