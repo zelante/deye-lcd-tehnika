@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.54";
+  const version = "Alpha 0.8.55";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -197,6 +197,21 @@
     return fields;
   }));
 
+  // Fork · new firmware: Grid Set5 «V(W) V(Q)» — P(U) curve on the left, Q(U) curve on the right.
+  const voltWattControls = [0, 1, 2, 3].flatMap((index) => {
+    const n = index + 1, y = 112 + index * 35.5;
+    return [
+      label(`V${n}`, `V${n}`, 9, y + 2, 18, "start", 24, 3.1),
+      number(`grid_pu_v${n}`, `P(U) V${n}`, `P(U) · напруга V${n}`, 28, y, 56, "%", 25),
+      label(`P${n}`, `P${n}`, 90, y + 2, 20, "start", 24, 3.1),
+      number(`grid_pu_p${n}`, `P(U) P${n}`, `P(U) · потужність P${n}`, 110, y, 56, "%", 25),
+      label(`V${n}`, `V${n}`, 179, y + 2, 18, "start", 24, 3.1),
+      number(`grid_qu_v${n}`, `Q(U) V${n}`, `Q(U) · напруга V${n}`, 198, y, 58, "%", 25),
+      label(`Q${n}`, `Q${n}`, 261, y + 2, 20, "start", 24, 3.1),
+      number(`grid_qu_q${n}`, `Q(U) Q${n}`, `Q(U) · реактивна Q${n}`, 281, y, 58, "%", 25),
+    ];
+  });
+
   const settingsMenus = [
     { id: "battery", title: pair("Battery Setting", "Налаштування АКБ"), pages: [
       page(null, pair("Batt Mode", "Режим АКБ"), [
@@ -316,6 +331,22 @@
         label("Over voltage U>(10 min. running mean)", "Перенапруга U> (середнє за 10 хв)", 24, 38, 255, "center", 25, 2.75),
         number("grid_protection_10min_v", "10-minute overvoltage", "Середня перенапруга за 10 хв", 283, 38, 54, "V", 25),
         ...protectionControls,
+      ]),
+      page(pair("Grid Setting/V(W) V(Q)", "Мережа / V(W) V(Q)"), pair("Grid Set5", "Мережа 5"), [
+        label("Mincosphi", "Mincosphi", 40, 39, 68, "end", 24, 3.1),
+        number("grid_mincosphi", "Mincosphi", "Мінімальний cos φ", 112, 37, 56, "", 25),
+        { ...toggle("grid_qu_enable", "Q(U) enable", "Q(U) · увімкнено", 180, 35, 28, 28), compact: true },
+        label("Q(U) R.T(3Tau)", "Q(U) R.T(3Tau)", 211, 39, 72, "start", 24, 2.8),
+        number("grid_qu_rt", "Q(U) R.T(3Tau)", "Q(U) · час реакції (3τ)", 281, 37, 58, "s", 25),
+        line(68),
+        { ...toggle("grid_pu_enable", "P(U) enable", "P(U) · увімкнено", 9, 75, 28, 28), compact: true },
+        label("P(U) R.T(3Tau)", "P(U) R.T(3Tau)", 40, 79, 70, "start", 24, 2.8),
+        number("grid_pu_rt", "P(U) R.T(3Tau)", "P(U) · час реакції (3τ)", 110, 77, 56, "s", 25),
+        label("Lock-in/Pn", "Lock-in/Pn", 186, 72, 76, "center", 14, 2.8),
+        number("grid_qu_lock_in", "Q(U) Lock-in/Pn", "Q(U) · вмикання від % Pn", 198, 86, 58, "%", 22),
+        label("Lock-out/Pn", "Lock-out/Pn", 266, 72, 78, "center", 14, 2.8),
+        number("grid_qu_lock_out", "Q(U) Lock-out/Pn", "Q(U) · вимикання від % Pn", 281, 86, 58, "%", 22),
+        ...voltWattControls,
       ]),
     ] },
     { id: "gen", title: pair("Gen Port Use", "Порт генератора"), pages: [
@@ -4271,6 +4302,16 @@ ${gridStyles}
     generator_charge_stop: ["gen charge stop"], grid_charge_stop: ["grid charge stop"],
     grid_frequency: ["grid frequency"], grid_output_voltage: ["grid voltage", "output voltage"],
     grid_reconnect_time: ["grid reconnection time"], grid_power_factor: ["grid power factor"],
+    grid_normal_ramp: ["grid normal ramp"], grid_reconnect_ramp: ["grid reconnect ramp"],
+    grid_reconnect_high_v: ["grid reconnect voltage high"], grid_reconnect_low_v: ["grid reconnect voltage low"],
+    grid_reconnect_high_hz: ["grid reconnect frequency high"], grid_reconnect_low_hz: ["grid reconnect frequency low"],
+    grid_mincosphi: ["grid mincosphi"], grid_qu_enable: ["grid qu enable"], grid_pu_enable: ["grid pu enable"],
+    grid_qu_rt: ["grid qu response time"], grid_pu_rt: ["grid pu response time"],
+    grid_qu_lock_in: ["grid qu lock in"], grid_qu_lock_out: ["grid qu lock out"],
+    ...Object.fromEntries([1, 2, 3, 4].flatMap((n) => [
+      [`grid_pu_v${n}`, [`grid pu v${n}`]], [`grid_pu_p${n}`, [`grid pu p${n}`]],
+      [`grid_qu_v${n}`, [`grid qu v${n}`]], [`grid_qu_q${n}`, [`grid qu q${n}`]],
+    ])),
     grid_normal_high_v: ["grid voltage protection high"], grid_normal_low_v: ["grid voltage protection low"],
     grid_normal_high_hz: ["grid frequency protection high"], grid_normal_low_hz: ["grid frequency protection low"],
     gen_port_mode: ["io mode", "gen port"], gen_on_threshold: ["smartload on"], gen_off_threshold: ["smartload off"],
