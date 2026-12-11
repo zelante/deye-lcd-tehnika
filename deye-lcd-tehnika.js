@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.64";
+  const version = "Alpha 0.8.65";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -48,6 +48,10 @@
       { id:"inverter-body", label:{ en:"Inverter body", uk:"Корпус інвертора" },
         note:{ en:"Light-grey card background like the inverter case, and a thick black frame around the screen.",
           uk:"Світло-сірий фон картки, як корпус інвертора, і товста чорна рамка навколо екрана." } },
+      // 0.8.65 · grid and load voltage next to their gauges, on the flow lines.
+      { id:"flow-voltage", label:{ en:"Voltage at gauges", uk:"Напруга біля шкал" },
+        note:{ en:"Grid voltage above the Grid line and load voltage under the Load line, e.g. «230V». Entities: card editor → «Grid voltage» and «Load voltage».",
+          uk:"Напруга мережі над лінією «Мережа» і напруга навантаження під лінією «Навантаження», напр. «230V». Сутності: редактор картки → «Напруга мережі» і «Напруга навантаження»." } },
       // 0.8.56 · Not a browser option: it switches an HA helper that the automation «Deye: струм заряду від мережі за P(U)» reads.
       { id:"pu-charge-limit", entity:{ key:"pu_charge_limit", fallback:"input_boolean.deye_pu_charge_limit" },
         label:{ en:"Grid charge current by P(U)", uk:"Струм заряду за P(U)" },
@@ -3669,6 +3673,8 @@
     :host([data-editor-preview]) :is([data-open-appearance],[data-clock-tap],[data-weekday],[data-gear]) { visibility:hidden; }
     :host([data-editor-preview]) .screen { pointer-events:none; }
     /* Fork zelante · 0.8.64 «Inverter body»: grey case + black bezel. */
+    /* 0.8.65 · «Voltage at gauges»: colour and weight of the KW value, smaller size. */
+    :host .screen text.value.flow-volt { font-size:10px !important; text-anchor:end !important; }
     :host([data-workshop~="inverter-body"]) ha-card {
       padding:12px; border-color:#b4b9be;
       background:linear-gradient(180deg, #eef0f1 0%, #dfe2e4 55%, #cfd3d6 100%);
@@ -6273,6 +6279,8 @@ ${gridStyles}
             <g class="technika-only" aria-hidden="true">${technikaGear(false)}${technikaGear(true)}</g>
           </g>
           ${wireLayout.map(wire).join("")}
+          <text class="value flow-volt" x="285" y="77" data-flow-volt="grid" hidden></text>
+          <text class="value flow-volt" x="285" y="216" data-flow-volt="load" hidden></text>
           <circle class="status" cx="202" cy="142" r="25" fill="${screenWhite}"/>
           <circle class="technika-only status-ring" cx="202" cy="142" r="21.75" fill="none" stroke="#719482" stroke-width=".7" aria-hidden="true"/>
           <g class="look3d-only ring3d" aria-hidden="true">
@@ -8452,6 +8460,27 @@ ${gridStyles}
       this.screen.dataset.status = kind;
     }
 
+    // Fork zelante · 0.8.65 «Voltage at gauges»: whole volts of grid_voltage / load_voltage (average of installed inverters).
+    updateFlowVoltage(states, gridDisconnected) {
+      this.flowVolts ??= Object.fromEntries([...this.shadowRoot.querySelectorAll("[data-flow-volt]")].map(element => [element.dataset.flowVolt, element]));
+      const on = (this.dataset.workshop || "").split(" ").includes("flow-voltage");
+      for (const [name, element] of Object.entries(this.flowVolts)) {
+        let text = "";
+        if (on && !(name === "grid" && gridDisconnected)) {
+          const volts = installedInverters(this.config).map(index => {
+            const entity = states[this.config[inverterField(index, `${name}_voltage`)]];
+            const unit = entity?.attributes?.unit_of_measurement?.trim().toLowerCase() || "v";
+            const factor = { v:1, "в":1, mv:0.001, "мв":0.001, kv:1000, "кв":1000 }[unit];
+            const value = reading(entity);
+            return factor === undefined || value === null ? null : value * factor;
+          }).filter(value => value !== null);
+          if (volts.length) text = `${Math.round(volts.reduce((sum, value) => sum + value, 0) / volts.length)}V`;
+        }
+        if (element.textContent !== text) element.textContent = text;
+        element.toggleAttribute("hidden", !text);
+      }
+    }
+
     // Fork zelante · «Inverter LEDs»: DC = solar power above 10 W, AC = grid present, Normal = working without a fault, Alarm = fault.
     updateLeds(pv, grid, gridDisconnected) {
       this.leds ??= this.shadowRoot.querySelector("[data-leds]");
@@ -8806,6 +8835,7 @@ ${gridStyles}
       }
       this.updateStatus(states, [grid, load, battery]);
       this.updateLeds(pv, grid, gridDisconnected);
+      this.updateFlowVoltage(states, gridDisconnected);
       if (this.detailsKey) this.updateDetails();
       if (!this.settingsScreen.hidden) this.renderSettings();
       else if (this.pendingSettings.size) this.reconcileSettings();
