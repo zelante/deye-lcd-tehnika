@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.65";
+  const version = "Alpha 0.8.66";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -3674,7 +3674,9 @@
     :host([data-editor-preview]) .screen { pointer-events:none; }
     /* Fork zelante · 0.8.64 «Inverter body»: grey case + black bezel. */
     /* 0.8.65 · «Voltage at gauges»: colour and weight of the KW value, smaller size. */
-    :host .screen text.value.flow-volt { font-size:10px !important; text-anchor:end !important; }
+    :host .screen text.value.flow-volt { font-size:12px !important; text-anchor:middle !important; }
+    /* 0.8.66 · the tower and the house move down a little to make room for the voltage above them. */
+    :host([data-workshop~="flow-voltage"]) :is([data-gauge="grid_power"], [data-gauge="load_power"]) :is(.symbol, .alarm-glow) { transform:translateY(6px); }
     :host([data-workshop~="inverter-body"]) ha-card {
       padding:12px; border-color:#b4b9be;
       background:linear-gradient(180deg, #eef0f1 0%, #dfe2e4 55%, #cfd3d6 100%);
@@ -6279,8 +6281,8 @@ ${gridStyles}
             <g class="technika-only" aria-hidden="true">${technikaGear(false)}${technikaGear(true)}</g>
           </g>
           ${wireLayout.map(wire).join("")}
-          <text class="value flow-volt" x="285" y="77" data-flow-volt="grid" hidden></text>
-          <text class="value flow-volt" x="285" y="216" data-flow-volt="load" hidden></text>
+          <text class="value flow-volt" x="333" y="70" data-flow-volt="grid" hidden></text>
+          <text class="value flow-volt" x="333" y="187" data-flow-volt="load" hidden></text>
           <circle class="status" cx="202" cy="142" r="25" fill="${screenWhite}"/>
           <circle class="technika-only status-ring" cx="202" cy="142" r="21.75" fill="none" stroke="#719482" stroke-width=".7" aria-hidden="true"/>
           <g class="look3d-only ring3d" aria-hidden="true">
@@ -8460,13 +8462,13 @@ ${gridStyles}
       this.screen.dataset.status = kind;
     }
 
-    // Fork zelante · 0.8.65 «Voltage at gauges»: whole volts of grid_voltage / load_voltage (average of installed inverters).
+    // Fork zelante · 0.8.65 «Voltage at gauges» (0.8.66: inside the dial above the icon; grid shown even when off / 0 V): whole volts of grid_voltage / load_voltage (average of installed inverters).
     updateFlowVoltage(states, gridDisconnected) {
       this.flowVolts ??= Object.fromEntries([...this.shadowRoot.querySelectorAll("[data-flow-volt]")].map(element => [element.dataset.flowVolt, element]));
       const on = (this.dataset.workshop || "").split(" ").includes("flow-voltage");
       for (const [name, element] of Object.entries(this.flowVolts)) {
         let text = "";
-        if (on && !(name === "grid" && gridDisconnected)) {
+        if (on) {
           const volts = installedInverters(this.config).map(index => {
             const entity = states[this.config[inverterField(index, `${name}_voltage`)]];
             const unit = entity?.attributes?.unit_of_measurement?.trim().toLowerCase() || "v";
