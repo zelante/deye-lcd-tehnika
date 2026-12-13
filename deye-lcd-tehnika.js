@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.66";
+  const version = "Alpha 0.8.67";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -227,6 +227,23 @@
     ];
   });
 
+  // Fork · new firmware: Grid Set4 «F(W)» — P(Lf)/P(Hf) and the over / under frequency droop blocks.
+  const frequencyWattBlock = (side, en, uk, y) => {
+    const key = (name) => `grid_fw_${side}_${name}`;
+    const row = (k, enName, ukName, x, rowY, unit) => [
+      label(enName, ukName, x, rowY + 3, 80, "start", 22, 3.0),
+      number(key(k), `${en} ${enName}`, `${uk} · ${ukName}`, x + 84, rowY, 76, unit, 25),
+    ];
+    return [
+      label(en, uk, 8, y + 3, 168, "start", 22, 3.2),
+      ...row("droop", "Droop f", "Нахил f", 172, y, "%PE/Hz"),
+      ...row("start", "start freq f", "Пуск, f", 8, y + 31, "Hz"),
+      ...row("stop", "stop freq f", "Стоп, f", 172, y + 31, "Hz"),
+      ...row("start_delay", "start delay f", "Затр. пуску", 8, y + 62, "s"),
+      ...row("stop_delay", "stop delay f", "Затр. стопу", 172, y + 62, "s"),
+    ];
+  };
+
   const settingsMenus = [
     { id: "battery", title: pair("Battery Setting", "Налаштування АКБ"), pages: [
       page(null, pair("Batt Mode", "Режим АКБ"), [
@@ -346,6 +363,16 @@
         label("Over voltage U>(10 min. running mean)", "Перенапруга U> (середнє за 10 хв)", 24, 38, 255, "center", 25, 2.75),
         number("grid_protection_10min_v", "10-minute overvoltage", "Середня перенапруга за 10 хв", 283, 38, 54, "V", 25),
         ...protectionControls,
+      ]),
+      page(pair("Grid Setting/F(W)", "Мережа / F(W)"), pair("Grid Set4", "Мережа 4"), [
+        { ...toggle("grid_fw_plf_enable", "P(Lf)", "P(Lf) · при зниженні частоти", 92, 36, 28, 28), compact: true },
+        label("P(Lf)", "P(Lf)", 124, 40, 56, "start", 22, 3.2),
+        { ...toggle("grid_fw_phf_enable", "P(Hf)", "P(Hf) · при підвищенні частоти", 202, 36, 28, 28), compact: true },
+        label("P(Hf)", "P(Hf)", 234, 40, 56, "start", 22, 3.2),
+        line(70),
+        ...frequencyWattBlock("over", "Over frequency", "Підвищена частота", 75),
+        line(170),
+        ...frequencyWattBlock("under", "Under frequency", "Знижена частота", 175),
       ]),
       page(pair("Grid Setting/V(W) V(Q)", "Мережа / V(W) V(Q)"), pair("Grid Set5", "Мережа 5"), [
         label("Mincosphi", "Mincosphi", 40, 39, 68, "end", 24, 3.1),
@@ -4422,6 +4449,9 @@ ${gridStyles}
     grid_mincosphi: ["grid mincosphi"], grid_qu_enable: ["grid qu enable"], grid_pu_enable: ["grid pu enable"],
     grid_qu_rt: ["grid qu response time"], grid_pu_rt: ["grid pu response time"],
     grid_qu_lock_in: ["grid qu lock in"], grid_qu_lock_out: ["grid qu lock out"],
+    grid_fw_plf_enable: ["grid fw plf enable"], grid_fw_phf_enable: ["grid fw phf enable"],
+    ...Object.fromEntries(["over", "under"].flatMap((side) => ["droop", "start", "stop", "start_delay", "stop_delay"].map((name) =>
+      [`grid_fw_${side}_${name}`, [`grid fw ${side} ${name.replace("_", " ")}`]]))),
     ...Object.fromEntries([1, 2, 3, 4].flatMap((n) => [
       [`grid_pu_v${n}`, [`grid pu v${n}`]], [`grid_pu_p${n}`, [`grid pu p${n}`]],
       [`grid_qu_v${n}`, [`grid qu v${n}`]], [`grid_qu_q${n}`, [`grid qu q${n}`]],
