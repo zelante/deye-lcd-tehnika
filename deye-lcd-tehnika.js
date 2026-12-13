@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.67";
+  const version = "Alpha 0.8.68";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -244,6 +244,31 @@
     ];
   };
 
+  // Fork · new firmware: Grid Set6 «P(Q) P(F)» — Q(P) curve on the left, PF(P) curve on the right.
+  const powerReactiveControls = [0, 1, 2, 3].flatMap((index) => {
+    const n = index + 1, y = 110 + index * 36;
+    return [
+      label(`P${n}`, `P${n}`, 9, y + 2, 18, "start", 24, 3.1),
+      number(`grid_qp_p${n}`, `Q(P) P${n}`, `Q(P) · потужність P${n}`, 28, y, 56, "%", 25),
+      label(`Q${n}`, `Q${n}`, 90, y + 2, 20, "start", 24, 3.1),
+      number(`grid_qp_q${n}`, `Q(P) Q${n}`, `Q(P) · реактивна Q${n}`, 110, y, 58, "%", 25),
+      label(`P${n}`, `P${n}`, 179, y + 2, 18, "start", 24, 3.1),
+      number(`grid_pfp_p${n}`, `PF(P) P${n}`, `PF(P) · потужність P${n}`, 198, y, 56, "%", 25),
+      label(`PF${n}`, `PF${n}`, 258, y + 2, 24, "start", 24, 3.1),
+      number(`grid_pfp_pf${n}`, `PF(P) PF${n}`, `PF(P) · коефіцієнт PF${n}`, 283, y, 56, "", 25),
+    ];
+  });
+  // Fork · new firmware: Grid Set7 «LVRT» — ride-through levels (% of rated voltage) and their times.
+  const rideThroughControls = ["hv3", "hv2", "hv1", "lv1", "lv2"].flatMap((id, index) => {
+    const y = 76 + index * 35, caption = id.toUpperCase();
+    return [
+      label(caption, caption, 12, y + 2, 40, "start", 24, 3.2),
+      number(`grid_vrt_${id}`, caption, `${caption} · рівень`, 54, y, 76, "%", 25),
+      label(`${caption}_T`, `${caption}_T`, 146, y + 2, 56, "start", 24, 3.2),
+      number(`grid_vrt_${id}_time`, `${caption}_T`, `${caption} · час`, 204, y, 76, "s", 25),
+    ];
+  });
+
   const settingsMenus = [
     { id: "battery", title: pair("Battery Setting", "Налаштування АКБ"), pages: [
       page(null, pair("Batt Mode", "Режим АКБ"), [
@@ -389,6 +414,32 @@
         label("Lock-out/Pn", "Lock-out/Pn", 266, 72, 78, "center", 14, 2.8),
         number("grid_qu_lock_out", "Q(U) Lock-out/Pn", "Q(U) · вимикання від % Pn", 281, 86, 58, "%", 22),
         ...voltWattControls,
+      ]),
+      page(pair("Grid Setting/P(Q) P(F)", "Мережа / P(Q) P(F)"), pair("Grid Set6", "Мережа 6"), [
+        label("Fixed Q", "Fixed Q", 6, 39, 48, "start", 24, 3.0),
+        number("grid_qp_fixed_q", "Fixed Q", "Фіксована реактивна Q", 54, 37, 58, "%", 25),
+        label("R.T(3Tau)", "R.T(3Tau)", 116, 39, 62, "start", 24, 2.8),
+        number("grid_qp_rt", "R.T(3Tau)", "Q(P) · час реакції (3τ)", 178, 37, 70, "s", 25),
+        { ...toggle("grid_pfp_enable", "PF(P) enable", "PF(P) · увімкнено", 260, 35, 28, 28), compact: true },
+        label("PF(P)", "PF(P)", 291, 39, 50, "start", 24, 3.2),
+        line(68),
+        { ...toggle("grid_qp_enable", "Q(P) enable", "Q(P) · увімкнено", 60, 74, 28, 28), compact: true },
+        label("Q(P)", "Q(P)", 92, 78, 50, "start", 24, 3.2),
+        label("Lock-in/Pn", "Lock-in/Pn", 186, 72, 76, "center", 14, 2.8),
+        number("grid_pfp_lock_in", "PF(P) Lock-in/Pn", "PF(P) · вмикання від % Pn", 198, 86, 58, "%", 22),
+        label("Lock-out/Pn", "Lock-out/Pn", 266, 72, 78, "center", 14, 2.8),
+        number("grid_pfp_lock_out", "PF(P) Lock-out/Pn", "PF(P) · вимикання від % Pn", 281, 86, 58, "%", 22),
+        ...powerReactiveControls,
+      ]),
+      page(pair("Grid Setting/LVRT", "Мережа / LVRT"), pair("Grid Set7", "Мережа 7"), [
+        { ...toggle("grid_lvrt_enable", "LVRT", "LVRT · проходження провалу напруги", 8, 35, 28, 28), compact: true },
+        label("LVRT", "LVRT", 40, 39, 56, "start", 24, 3.2),
+        { ...toggle("grid_hvrt_enable", "HVRT", "HVRT · проходження стрибка напруги", 110, 35, 28, 28), compact: true },
+        label("HVRT", "HVRT", 142, 39, 56, "start", 24, 3.2),
+        { ...toggle("grid_zero_i_enable", "Zero I enable", "Нульовий струм під час збою", 208, 35, 28, 28), compact: true },
+        label("Zero I enable", "Zero I enable", 240, 39, 100, "start", 24, 3.0),
+        line(68),
+        ...rideThroughControls,
       ]),
     ] },
     { id: "gen", title: pair("Gen Port Use", "Порт генератора"), pages: [
@@ -4449,6 +4500,16 @@ ${gridStyles}
     grid_mincosphi: ["grid mincosphi"], grid_qu_enable: ["grid qu enable"], grid_pu_enable: ["grid pu enable"],
     grid_qu_rt: ["grid qu response time"], grid_pu_rt: ["grid pu response time"],
     grid_qu_lock_in: ["grid qu lock in"], grid_qu_lock_out: ["grid qu lock out"],
+    grid_qp_fixed_q: ["grid qp fixed q"], grid_qp_rt: ["grid qp response time"],
+    grid_pfp_lock_in: ["grid pfp lock in"], grid_pfp_lock_out: ["grid pfp lock out"],
+    grid_lvrt_enable: ["grid lvrt enable"], grid_hvrt_enable: ["grid hvrt enable"], grid_zero_i_enable: ["grid zero i enable"],
+    ...Object.fromEntries([1, 2, 3, 4].flatMap((n) => [
+      [`grid_qp_p${n}`, [`grid qp p${n}`]], [`grid_qp_q${n}`, [`grid qp q${n}`]],
+      [`grid_pfp_p${n}`, [`grid pfp p${n}`]], [`grid_pfp_pf${n}`, [`grid pfp pf${n}`]],
+    ])),
+    ...Object.fromEntries(["hv3", "hv2", "hv1", "lv1", "lv2"].flatMap((id) => [
+      [`grid_vrt_${id}`, [`grid vrt ${id}`]], [`grid_vrt_${id}_time`, [`grid vrt ${id} time`]],
+    ])),
     grid_fw_plf_enable: ["grid fw plf enable"], grid_fw_phf_enable: ["grid fw phf enable"],
     ...Object.fromEntries(["over", "under"].flatMap((side) => ["droop", "start", "stop", "start_delay", "stop_delay"].map((name) =>
       [`grid_fw_${side}_${name}`, [`grid fw ${side} ${name.replace("_", " ")}`]]))),

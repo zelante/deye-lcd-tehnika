@@ -1,5 +1,11 @@
 # Історія змін
 
+## 0.8.68 — Alpha (форк zelante)
+
+- **Нові сторінки «Мережа 6» (Grid Setting/P(Q) P(F)) і «Мережа 7» (Grid Setting/LVRT)** у меню «Налаштування мережі», як на новій прошивці.
+  - Мережа 6: Fixed Q, R.T(3Tau), криві Q(P) (P1–P4 / Q1–Q4) і PF(P) (Lock-in/out, P1–P4 / PF1–PF4), галочки Q(P) і PF(P). Ключі `grid_qp_*`, `grid_pfp_*`. Регістри Deye: Fixed Q 496 (×0.1 %), R.T 497 (×0.1 с), Q(P) 464–471, PF(P) 473–480 (PF ×0.001), Lock-in/out 483/484. Галочки Q(P)/PF(P) інвертор не зберігає — для них регістра немає.
+  - Мережа 7: галочки LVRT, HVRT, Zero I enable (регістр 485, біти 0/1/2), рівні HV3/HV2/HV1/LV1/LV2 (425/424/486/487/426, ×0.01 %) і час HV3_T…LV2_T (429/428/427/430/431, ×0.001 с). Ключі `grid_lvrt_enable`, `grid_hvrt_enable`, `grid_zero_i_enable`, `grid_vrt_*`, `grid_vrt_*_time`.
+
 ## 0.8.67 — Alpha (форк zelante)
 
 - **Нова сторінка «Мережа 4» (Grid Setting/F(W))** у меню «Налаштування мережі», як на новій прошивці: галочки P(Lf) і P(Hf), блоки «Підвищена частота» і «Знижена частота» з полями Droop f, start/stop freq f, start/stop delay f. Ключі: `grid_fw_plf_enable`, `grid_fw_phf_enable`, `grid_fw_over_*` і `grid_fw_under_*` (`droop`, `start`, `stop`, `start_delay`, `stop_delay`). Регістри Deye: 449 (біт 0 = P(Hf), біт 1 = P(Lf)), Over 456–460, Under 450–454 (частоти ×0.01 Гц, Droop ×0.01 %PE/Hz, затримки ×0.01 с).
