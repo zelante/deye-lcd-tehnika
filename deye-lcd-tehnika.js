@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.68";
+  const version = "Alpha 0.8.69";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -535,18 +535,19 @@
     ] },
     { id: "device", title: pair("Device Info.", "Інформація"), pages: [
       page(null, pair("Device Info.", "Інфо"), [
+        readout("device_protocol", "Protocol code", "Код протоколу", 9, 37, 76, 16),
         label("Inverter ID", "ID інвертора", 86, 37, 104, "end", 16),
         readout("device_serial", "Inverter ID", "ID інвертора", 194, 37, 103, 16),
         readout("device_flash", "Flash", "Flash", 304, 37, 40, 16),
-        label("HMI: Ver", "Версія HMI", 9, 54, 84, "start", 16),
+        label("HMI: Ver", "HMI: Ver", 9, 54, 84, "start", 16),
         readout("device_hmi", "HMI version", "Версія HMI", 93, 54, 77, 16),
-        label("MAIN: Ver", "Версія MAIN", 170, 54, 82, "start", 16),
+        label("MAIN: Ver", "MAIN: Ver", 170, 54, 82, "start", 16),
         readout("device_main", "MAIN version", "Версія MAIN", 251, 54, 93, 16),
         line(72),
         label("Alarms Code", "Код тривоги", 9, 75, 216, "start", 18),
         label("Occurred", "Час", 226, 75, 116, "center", 18),
         { kind: "alarms", x: 8, y: 95, w: 336, h: 165, name: "device_alarms" },
-      ], ["device_info"]),
+      ], ["device_info", "device_warnings"]),
     ] },
   ];
   const nativeAliases = new Set(["generator_start", "grid_start"]);
@@ -566,6 +567,7 @@
     ...programBindings,
     ["basic_datetime", "datetime", "Спільна сутність дати й часу", "Combined date and time entity"],
     ["device_info", "sensor", "Device Info · спільний сенсор", "Device Info · combined sensor"],
+    ["device_warnings", "sensor", "Журнал тривог · сенсор попереджень (Device Alarm)", "Alarm log · warning sensor (Device Alarm)"],
     ["battery_control_mode", "select", "Тип АКБ · літій / свинець", "Battery chemistry"],
     ["battery_operation_mode", "select", "Керування АКБ · напруга / заряд / без АКБ", "Battery operation mode"],
     ["generator_charge_start_soc", "number", "Gen Start · заряд, %", "Gen Start · charge, %"],
@@ -581,6 +583,11 @@
     ...nativeFields.map(({ name, label: text, domain }) => [name, [name, domain, text.uk, text.en]]),
     ...legacyBindings.map(field => [field[0], field]),
   ]).values()];
+  // Deye LCD fault codes (F = bit + 1 of registers 0x0067–0x006A) for Solarman Device Fault messages.
+  const deyeFaultCodes = { "dc/dc soft start failure":"F07", "auxiliary power supply failure":"F10", "working mode changed":"F13",
+    "ac over-current failure":"F18", "tz_integ_fault failure":"F19", "dc over-current failure":"F20", "ac current leakage failure":"F23",
+    "temperature is too high":"F64" };
+  const deyeWarningCodes = {};
   const bindingDomains = Object.fromEntries(settingFields.map(([name, domain]) => [name, domain]));
   const batteryChoices = {
     lithium: ["Lithium"],
@@ -4524,7 +4531,7 @@ ${gridStyles}
     generator_peak_shaving: ["generator peak shaving"], generator_peak_shaving_power: ["generator peak shaving"],
     basic_datetime: ["date time"], basic_time_sync: ["time sync"], adv_mppt_scan: ["mppt multi point scanning"],
     adv_meter_select: ["meter"], adv_export_limit: ["grid max export power"], adv_import_limit: ["grid max import power"],
-    device_info: ["device"], device_alarms: ["alarm"],
+    device_info: ["device"], device_alarms: ["alarm"], device_protocol: ["protocol code"],
   };
   const visualFieldTerms = (name, english) => {
     const program = /^tou_(\d)_(grid_charge|gen_charge|sell|charge|start|power|battery|battery_voltage|gen|socgen)$/.exec(name);
@@ -7614,7 +7621,7 @@ ${gridStyles}
         const name = output.dataset.readout;
         const state = states[this.config?.[name]];
         if (name === "device_alarms") {
-          const alarms = state?.attributes?.alarms;
+          const alarms = Array.isArray(state?.attributes?.alarms) ? state.attributes.alarms : this.alarmLogFromHistory();
           const entries = Array.isArray(alarms) ? alarms.slice(0, 50).filter(entry =>
             entry && ["number", "string"].includes(typeof entry.code)) : [];
           const safe = (value) => typeof value === "string" || typeof value === "number" ? escapeHtml(value) : "";
@@ -7627,16 +7634,69 @@ ${gridStyles}
         const attributes = metadata?.attributes ?? {};
         const aliases = {
           device_serial:["Serial Number","serial_number","Inverter ID"],
-          device_main:["Control Board Firmware Version","Main Firmware Version","main_version"],
+          device_main:["MAIN Version","Control Board Firmware Version","Main Firmware Version","main_version"],
           device_hmi:["HMI Version","HMI Firmware Version","hmi_version"],
+          device_protocol:["Protocol Code","protocol_code"],
           device_flash:["Flash","flash"],
         };
         const fallback = !this.config?.[name] ? aliases[name]?.map(key => attributes[key]).find(value => ["string","number"].includes(typeof value)) : undefined;
-        const value = state?.state ?? fallback;
+        let value = state?.state ?? fallback;
+        if (name === "device_main" && typeof value === "string") value = value.replace(/^0*([0-9A-F]+)-/i, "$1-");
         const text = value !== undefined && value !== null && value !== "" && value !== "unavailable" && value !== "unknown" ? String(value) : "—";
         output.textContent = text;
         output.setAttribute("title", text);
       }
+    }
+
+    // Alarm log built from Home Assistant history when the bound sensor has no `alarms` attribute
+    // (e.g. Solarman Device Fault / Device Alarm enum sensors): every change to a non-OK state is one entry.
+    alarmLogFromHistory() {
+      const hass = this.hassData, sources = ["device_alarms", "device_warnings"].map(key => this.config?.[key]).filter(hasEditorBinding);
+      if (!sources.length || typeof hass?.callWS !== "function") return [];
+      const key = sources.join(",");
+      const stale = !this.alarmLog || this.alarmLog.key !== key || Date.now() - this.alarmLog.at > 300000;
+      if (stale && !this.alarmLogLoading) this.loadAlarmLog(sources, key);
+      return this.alarmLog?.key === key ? this.alarmLog.entries : [];
+    }
+
+    async loadAlarmLog(sources, key) {
+      const hass = this.hassData, end = Date.now(), start = end - 365 * 86400000;
+      this.alarmLogLoading = true;
+      try {
+        const history = await hass.callWS({ type:"history/history_during_period", start_time:new Date(start).toISOString(),
+          end_time:new Date(end).toISOString(), entity_ids:sources, include_start_time_state:false, significant_changes_only:false,
+          minimal_response:true, no_attributes:true });
+        const zone = hass?.config?.time_zone;
+        const stamp = (time) => {
+          const date = new Date(typeof time === "number" ? time * 1000 : time);
+          if (!Number.isFinite(date.getTime())) return "";
+          const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone:zone || undefined, year:"numeric", month:"2-digit",
+            day:"2-digit", hour:"2-digit", minute:"2-digit", hourCycle:"h23" }).formatToParts(date).map(({ type, value }) => [type, value]));
+          return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+        };
+        const entries = [];
+        for (const id of sources) {
+          const warning = id === this.config?.device_warnings;
+          let previous = null;
+          for (const item of history?.[id] ?? []) {
+            const value = item.s ?? item.state, time = item.lc ?? item.lu ?? item.last_changed ?? item.last_updated;
+            if (value === previous) continue;
+            previous = value;
+            if (typeof value !== "string" || ["ok", "unavailable", "unknown", ""].includes(value.toLowerCase())) continue;
+            const code = (warning ? deyeWarningCodes : deyeFaultCodes)[value.toLowerCase()] ?? (warning ? "W" : "F");
+            const ms = typeof time === "number" ? time * 1000 : Date.parse(time);
+            entries.push({ code, message:value, occurred:stamp(time), ms });
+          }
+        }
+        entries.sort((a, b) => b.ms - a.ms);
+        this.alarmLog = { key, at:Date.now(), entries:entries.slice(0, 50) };
+      } catch {
+        this.alarmLog = { key, at:Date.now(), entries:[] };
+      } finally {
+        this.alarmLogLoading = false;
+      }
+      const output = this.shadowRoot?.querySelector('[data-readout="device_alarms"]');
+      if (output) this.renderReadouts([output]);
     }
 
     openSettings() {
