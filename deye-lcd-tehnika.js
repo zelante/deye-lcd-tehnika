@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.71";
+  const version = "Alpha 0.8.72";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -3773,14 +3773,14 @@
     :host([data-workshop~="inverter-body"]) .leds { padding:2px 8px 14px; }
     :host([data-workshop~="inverter-body"]) .settings { background:#0b0c0d; }
     :host([data-workshop~="inverter-body"]) .led i { border-color:#8b9298; }
-    /* 0.8.70 · «Inverter body» with КЛАСіК at night: black case, white bezel. */
+    /* 0.8.70/0.8.72 · «Inverter body» with КЛАСіК at night: black case, bezel and frame in the case colour. */
     :host([data-workshop~="inverter-body"][data-theme="classic"][data-appearance="dark"]) ha-card {
       border-color:#121314;
       background:#121314;
       box-shadow:none;
     }
     :host([data-workshop~="inverter-body"][data-theme="classic"][data-appearance="dark"]) :is(.screen, .bp, .details-screen, .settings) {
-      box-shadow:0 0 0 7px #f2f4f6, 0 0 0 8px #121314;
+      box-shadow:0 0 0 8px #121314;
     }
     :host([data-workshop~="inverter-body"][data-theme="classic"][data-appearance="dark"]) .led i { border-color:#5a6066; }
   `;
